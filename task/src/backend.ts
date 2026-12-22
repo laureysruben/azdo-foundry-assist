@@ -6,7 +6,7 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   401: 'The backend did not accept the identity of this build.',
   403: 'Nothing was reviewed. Reviews are turned off for this project or repository in the Foundry Assist settings, or the backend did not recognize the account of this pipeline. The log of the Function App says which.',
   404: 'The backend does not know this feature yet. Update it first.',
-  429: 'The daily limit for reviews is reached.',
+  429: 'The daily limit for reviews or the monthly limit of the organization is reached.',
 };
 
 type Question = Pick<ReviewStepRequest, 'review' | 'findings'> & { readonly steps: readonly ReviewStepRequest['steps'][number][] };

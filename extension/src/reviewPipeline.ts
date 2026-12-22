@@ -25,6 +25,8 @@ export interface ReviewRun {
   readonly url: string;
   readonly isRunning: boolean;
   readonly hasFailed: boolean;
+  /** Some step had a problem, for example a linked repository that could not be read. */
+  readonly hasWarnings: boolean;
 }
 export type ReviewPipeline = ReturnType<typeof createReviewPipeline>;
 
@@ -52,7 +54,8 @@ export function createReviewPipeline(call: CallAzdo, organization: string, { pul
   const toRun = (projectName: string, { id, status, result }: z.infer<typeof buildSchema>): ReviewRun => ({
     url: `${rootOf(organization)}/${encodeURIComponent(projectName)}/_build/results?buildId=${id}`,
     isRunning: status !== 'completed',
-    hasFailed: status === 'completed' && result !== 'succeeded',
+    hasFailed: status === 'completed' && result !== 'succeeded' && result !== 'partiallySucceeded',
+    hasWarnings: result === 'partiallySucceeded',
   });
   const loadPipeline = async () => {
     const found = await call(`${encodeURIComponent(project)}/_apis/git/repositories/${encodeURIComponent(repository)}`, repositorySchema);

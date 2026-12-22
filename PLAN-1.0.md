@@ -244,6 +244,10 @@ file in that repository.
 
 ## 1.0 Hardening
 
+**Status:** built: monthly token limit, usage per project and repository, guides, update and way back. A budget alert is
+a setting in the Azure portal, described in the administrator guide. Still open, because they need the real organization and people: the
+[test plan](docs/test-plan.md), a user from another organization, two weeks of use, and a subscription for team use.
+
 - Security review by a separate agent, focused on: access rules, tokens, text in code or work items that tries
   to steer the model, and linked repositories.
 - Test with a real user from another organization, which is still open from phase 0.

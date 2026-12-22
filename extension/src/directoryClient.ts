@@ -25,6 +25,8 @@ export interface Project {
 }
 export interface DirectoryClient {
   getProjects(): Promise<readonly Project[]>;
+  /** The repositories in every project that this person can read. */
+  getRepositories(): Promise<readonly Project[]>;
   /** Finds people and groups by name or email address. */
   findPeople(text: string): Promise<readonly Principal[]>;
 }
@@ -53,6 +55,10 @@ export function createDirectoryClient({ organization, getToken, fetchFn = fetch 
         projects.push(...value.map(({ id, name: title }) => ({ id: id.toLowerCase(), name: title })));
         if (value.length < PAGE_SIZE) return projects.sort((a, b) => a.name.localeCompare(b.name));
       }
+    },
+    async getRepositories() {
+      const { value } = await get(`https://dev.azure.com/${name}/_apis/git/repositories`, {}, projectsSchema);
+      return value.map(({ id, name: title }) => ({ id: id.toLowerCase(), name: title }));
     },
     async findPeople(text) {
       const { value } = await get(`https://vssps.dev.azure.com/${name}/_apis/identities`, { searchFilter: 'General', filterValue: text, queryMembership: 'None' }, identitiesSchema);

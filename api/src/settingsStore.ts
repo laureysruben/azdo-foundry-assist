@@ -109,7 +109,11 @@ function joinParts(row: Readonly<Record<string, unknown>>): string {
 
 /** For example "features.improve.enabled: true → false". */
 export function describeChanges(before: unknown, after: unknown): string[] {
-  const [old, next] = [new Map(flatten(before)), new Map(flatten(after))];
+  const [all, allNext] = [flatten(before), flatten(after)];
+  // "profile" can be empty on one side and have parts on the other. The lines of the parts say enough.
+  const withoutParents = (entries: [string, unknown][], others: [string, unknown][]) =>
+    new Map(entries.filter(([path]) => !others.some(([other]) => other.startsWith(`${path}.`))));
+  const [old, next] = [withoutParents(all, allNext), withoutParents(allNext, all)];
   const lines = [...new Set([...old.keys(), ...next.keys()])].flatMap((path) => {
     const change = describeChange(old.get(path), next.get(path));
     return change ? [`${path}: ${change}`.slice(0, MAX_CHANGE_LENGTH)] : [];

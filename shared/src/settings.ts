@@ -5,7 +5,8 @@ import { FEATURES, featureSchema, type Feature } from './admin';
 
 const MAX_PEOPLE = 100;
 const MAX_PROJECTS = 1_000;
-const MAX_DAILY_LIMIT = 10_000;
+export const MAX_DAILY_LIMIT = 10_000;
+export const MAX_MONTHLY_TOKENS = 100_000_000_000;
 
 export const projectIdSchema = z.guid().toLowerCase();
 /** Every request that uses a model says for which project it is. */
@@ -49,6 +50,8 @@ export const organizationSettingsSchema = z.object({
     .prefault({}),
   /** Null means the limit from the Function App settings. */
   dailyLimits: z.object({ requests: dailyLimit, reviews: dailyLimit }).prefault({}),
+  /** Tokens in and out of all models together, per calendar month (UTC). Null means the limit from the Function App settings. */
+  monthlyTokens: z.number().int().min(1).max(MAX_MONTHLY_TOKENS).nullable().default(null),
 });
 export type OrganizationSettings = z.infer<typeof organizationSettingsSchema>;
 
@@ -112,7 +115,7 @@ export const organizationSettingsReplySchema = z.object({
   history: historySchema,
   /** The models an administrator can choose from. */
   deployments: z.array(z.string()),
-  defaults: z.object({ requests: z.number(), reviews: z.number() }),
+  defaults: z.object({ requests: z.number(), reviews: z.number(), monthlyTokens: z.number() }),
 });
 export type OrganizationSettingsReply = z.infer<typeof organizationSettingsReplySchema>;
 

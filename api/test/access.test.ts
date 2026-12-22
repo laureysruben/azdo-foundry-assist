@@ -19,13 +19,13 @@ describe('policy', () => {
       getProject: async () => ({ settings: projectSettingsSchema.parse(project), version: null }),
     },
     directory: { isOneOf },
-    config: { deploymentFor: () => 'default-model', deployments: ['default-model', 'big'], dailySummaryLimit: 50, dailyReviewLimit: 100 },
+    config: { deploymentFor: () => 'default-model', deployments: ['default-model', 'big'], dailySummaryLimit: 50, dailyReviewLimit: 100, monthlyTokenLimit: 1_000 },
   });
 
   test('allows everything until settings are saved', async () => {
     const policy = setup();
-    expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 50 });
-    expect(await policy.authorize(pipeline, 'review', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 100 });
+    expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 50, monthlyTokens: 1_000 });
+    expect(await policy.authorize(pipeline, 'review', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 100, monthlyTokens: 1_000 });
     expect(await policy.featuresFor(caller, PROJECT)).toEqual(FEATURES);
   });
 
@@ -80,9 +80,9 @@ describe('policy', () => {
 
   test('uses the chosen model and limits, and falls back when a model was removed', async () => {
     const policy = setup({ features: { summary: { deployment: 'big' }, gaps: { deployment: 'gone' } }, dailyLimits: { requests: 5, reviews: 6 } });
-    expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'big', dailyLimit: 5 });
+    expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'big', dailyLimit: 5, monthlyTokens: 1_000 });
     expect(await policy.authorize(caller, 'gaps', PROJECT)).toMatchObject({ deployment: 'default-model' });
-    expect(await policy.authorize(pipeline, 'review', PROJECT)).toMatchObject({ dailyLimit: 6 });
+    expect(await policy.authorize(pipeline, 'review', PROJECT)).toMatchObject({ dailyLimit: 6, monthlyTokens: 1_000 });
     expect((await policy.getDefaults()).dailyLimit).toBe(5);
   });
 });

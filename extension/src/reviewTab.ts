@@ -19,8 +19,7 @@ export async function showReviewTab(root: HTMLElement, { pipeline, getFeatures }
   const showRun = (run: ReviewRun | null) => {
     button.disabled = run?.isRunning ?? false;
     if (!run) { status.textContent = 'There is no review of this pull request yet.'; return; }
-    const text = run.isRunning ? 'The review is running. This can take a few minutes.' : run.hasFailed ? 'The last review did not finish.' : 'The last review is done.';
-    status.replaceChildren(`${text} `, el('a', { href: run.url, target: '_blank', rel: 'noopener' }, 'Open the pipeline run'));
+    status.replaceChildren(`${describeRun(run)} `, el('a', { href: run.url, target: '_blank', rel: 'noopener' }, 'Open the pipeline run'));
   };
   const refresh = async (): Promise<void> => {
     const [run, summary] = await Promise.all([pipeline.getLastRun(), pipeline.getSummary()]);
@@ -52,6 +51,12 @@ export async function showReviewTab(root: HTMLElement, { pipeline, getFeatures }
   } catch (error) {
     status.textContent = messageOf(error);
   }
+}
+
+function describeRun({ isRunning, hasFailed, hasWarnings }: ReviewRun): string {
+  if (isRunning) return 'The review is running. This can take a few minutes.';
+  if (hasFailed) return 'The last review did not finish.';
+  return hasWarnings ? 'The last run had a problem, so the review can be missing or incomplete. The log says why.' : 'The last review is done.';
 }
 
 /** The summary is Markdown with only a few marks. */

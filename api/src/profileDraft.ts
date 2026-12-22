@@ -1,8 +1,9 @@
 import { fieldToText, projectScopeSchema } from '@assist/shared';
-import { createExclusions } from '@assist/shared/files';
 import { z } from 'zod';
 import type { AssistDependencies } from './assist';
 import { readFile, type Read } from './azdoReader';
+import { createExclusionReader } from './exclusionReader';
+import type { Caller } from './http';
 import { createModelHandler } from './modelHandler';
 import { MAX_PROFILE_LENGTH, workItemsSchema } from './productContext';
 import { toFormat } from './prompt';
@@ -13,6 +14,7 @@ const MAX_WIKI_PAGES = 15;
 const MAX_WORK_ITEMS = 40;
 const FILE_LENGTH = 3_000;
 const ITEM_LENGTH = 400;
+const README = '/README.md';
 
 const listOf = <T extends z.ZodType>(item: T) => z.object({ value: z.array(item) });
 const repositorySchema = z.object({ id: z.string(), name: z.string(), isDisabled: z.boolean().optional() });
@@ -26,7 +28,7 @@ Write Markdown of at most 700 words, in the language of most of the material, wi
 Write only what the material states. Where it says too little, write a line that starts with "TODO:" and names what the team should fill in. Leave out secrets, addresses and names of people.`;
 
 /** Drafts a product profile from what the caller can read. A person must check and save it. */
-export const createProfileDraftHandler = ({ readAs, ...dependencies }: AssistDependencies) =>
+export const createProfileDraftHandler = ({ readAs, isProjectAdmin, ...dependencies }: AssistDependencies & { readonly isProjectAdmin: (caller: Caller, projectId: string) => Promise<boolean> }) =>
   createModelHandler(
     {
       maxBodyLength: MAX_BODY_LENGTH,
@@ -47,7 +49,12 @@ export const createProfileDraftHandler = ({ readAs, ...dependencies }: AssistDep
         };
       },
     },
-    dependencies,
+    {
+      ...dependencies,
+      // It reads widely, so only the people who choose the profile can start it.
+      authorize: async (caller, feature, projectId) =>
+        (await isProjectAdmin(caller, projectId)) ? dependencies.authorize(caller, feature, projectId) : { ok: false, reason: 'no access' },
+    },
   );
 
 async function collectMaterial(read: Read, projectId: string) {
@@ -59,16 +66,18 @@ async function collectMaterial(read: Read, projectId: string) {
 async function readReadmes(read: Read, projectId: string) {
   const { value } = await read(`${projectId}/_apis/git/repositories`, listOf(repositorySchema));
   const usable = value.filter(({ isDisabled }) => !isDisabled).slice(0, MAX_REPOSITORIES);
-  const texts = await Promise.all(usable.map(({ id }) => readFile(read, projectId, id, '/README.md', FILE_LENGTH).catch(() => '')));
+  const getExclusions = createExclusionReader(read, projectId);
+  const texts = await Promise.all(usable.map(async ({ id }) => ((await getExclusions(id))(README) ? '' : readFile(read, projectId, id, README, FILE_LENGTH))).map((text) => text.catch(() => '')));
   return usable.map(({ name }, index) => ({ repository: name, text: texts[index] ?? '' })).filter(({ text }) => text !== '');
 }
 
 /** The pages closest to the top, which usually explain the product. */
 async function readWiki(read: Read, projectId: string) {
-  const isExcluded = createExclusions({ exclude: [] });
+  const getExclusions = createExclusionReader(read, projectId);
   const { value: wikis } = await read(`${projectId}/_apis/wiki/wikis`, listOf(wikiSchema));
   const found = await Promise.all(wikis.map(async ({ repositoryId, mappedPath }) => {
     const { value } = await read(`${projectId}/_apis/git/repositories/${repositoryId}/items`, listOf(fileSchema), { query: { scopePath: mappedPath, recursionLevel: 'Full' } });
+    const isExcluded = await getExclusions(repositoryId);
     return value.filter(({ path, isFolder }) => !isFolder && /\.md$/i.test(path) && !isExcluded(path)).map(({ path }) => ({ repositoryId, path }));
   }));
   const depth = ({ path }: { readonly path: string }) => path.split('/').length;

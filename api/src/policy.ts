@@ -5,7 +5,7 @@ import type { Caller } from './http';
 import type { SettingsStore } from './settingsStore';
 
 export type Decision =
-  | { readonly ok: true; readonly deployment: string; readonly dailyLimit: number }
+  | { readonly ok: true; readonly deployment: string; readonly dailyLimit: number; readonly monthlyTokens: number }
   | { readonly ok: false; readonly reason: 'turned off' | 'no access' | 'not a pipeline' };
 export type Authorize = (caller: Caller, feature: Feature, projectId: string, repositoryId?: string) => Promise<Decision>;
 
@@ -16,7 +16,7 @@ const isPipeline = ({ descriptor }: Caller): boolean => descriptor.toLowerCase()
 interface PolicyOptions {
   readonly store: Pick<SettingsStore, 'getOrganization' | 'getProject' | 'getReviews'>;
   readonly directory: Pick<Directory, 'isOneOf'>;
-  readonly config: Pick<Config, 'deploymentFor' | 'deployments' | 'dailySummaryLimit' | 'dailyReviewLimit'>;
+  readonly config: Pick<Config, 'deploymentFor' | 'deployments' | 'dailySummaryLimit' | 'dailyReviewLimit' | 'monthlyTokenLimit'>;
 }
 export type Policy = ReturnType<typeof createPolicy>;
 
@@ -40,6 +40,8 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
   const limitIn = ({ dailyLimits }: OrganizationSettings, feature: Feature): number =>
     feature === 'review' ? (dailyLimits.reviews ?? config.dailyReviewLimit) : (dailyLimits.requests ?? config.dailySummaryLimit);
 
+  const monthIn = ({ monthlyTokens }: OrganizationSettings): number => monthlyTokens ?? config.monthlyTokenLimit;
+
   const getMode = async (projectId: string, repositoryId: string): Promise<AutoReview> => getReviewMode((await store.getReviews(projectId)).settings, repositoryId);
 
   const authorize: Authorize = async (caller, feature, projectId, repositoryId) => {
@@ -47,7 +49,7 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
     if (!isEnabled(organization, project, projectId, feature)) return { ok: false, reason: 'turned off' };
     if (repositoryId !== undefined && (await getMode(projectId, repositoryId)) === 'off') return { ok: false, reason: 'turned off' };
     if (!(await hasAccess(caller, organization, feature))) return { ok: false, reason: feature === 'review' ? 'not a pipeline' : 'no access' };
-    return { ok: true, deployment: deploymentIn(organization)(feature), dailyLimit: limitIn(organization, feature) };
+    return { ok: true, deployment: deploymentIn(organization)(feature), dailyLimit: limitIn(organization, feature), monthlyTokens: monthIn(organization) };
   };
 
   return {
@@ -72,7 +74,7 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
     },
     async getDefaults() {
       const { settings } = await store.getOrganization();
-      return { deploymentFor: deploymentIn(settings), dailyLimit: limitIn(settings, 'summary') };
+      return { deploymentFor: deploymentIn(settings), dailyLimit: limitIn(settings, 'summary'), monthlyTokens: monthIn(settings) };
     },
   };
 }

@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "name": "Foundry Assist (preview)",
   "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,

@@ -56,6 +56,13 @@ describe('the review tab', () => {
     expect(button().disabled).toBe(false);
   });
 
+  test('does not call a run with a problem done', async () => {
+    const { pipeline, state } = createPipeline();
+    state.build = { id: 88, status: 'completed', result: 'partiallySucceeded' };
+    await showReviewTab(root, { pipeline, getFeatures: features });
+    expect(status()).toContain('had a problem');
+  });
+
   test('passes on why a review cannot start', async () => {
     const { pipeline } = createPipeline({ refuse: 'The branch refs/pull/5/merge does not exist.' });
     await showReviewTab(root, { pipeline, getFeatures: features });

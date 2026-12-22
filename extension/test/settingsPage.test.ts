@@ -6,7 +6,8 @@ import { showSettingsPage } from '../src/settingsPage';
 let root: HTMLElement;
 beforeEach(() => { document.body.innerHTML = '<div id="root"></div>'; root = document.getElementById('root')!; });
 
-const usage = { days: 30, outcomes: [{ feature: 'improve', shown: 9, accepted: 4, edited: 2 }], rows: [
+const PLACE = { requests: 2, inputTokens: 7, outputTokens: 1, estimatedCost: 0.5 };
+const usage = { days: 30, month: { tokens: 900, limit: 1_000 }, places: [{ ...PLACE, projectId: 'p1', repositoryId: 'r1' }, { ...PLACE, projectId: 'p2', repositoryId: null }], outcomes: [{ feature: 'improve', shown: 9, accepted: 4, edited: 2 }], rows: [
   { feature: 'summary', deployment: 'm', requests: 3, inputTokens: 1200, outputTokens: 90, estimatedCost: 0.0123 },
   { feature: 'summary', deployment: '<b>x</b>', requests: 1, inputTokens: 5, outputTokens: 5, estimatedCost: null },
 ] };
@@ -15,7 +16,7 @@ const client = (overrides: Partial<AdminClient> = {}): AdminClient => ({
   getStatus: async () => status(true), getUsage: async () => usage,
   getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), getReviewSettings: vi.fn(), saveReviewSettings: vi.fn(), draftProfile: vi.fn(), ...overrides,
 });
-const directory = { getProjects: async () => [], findPeople: async () => [] };
+const directory = { getProjects: async () => [{ id: 'p1', name: 'Shop' }], getRepositories: async () => [{ id: 'r1', name: 'web' }], findPeople: async () => [] };
 const clickTest = () => root.querySelector('button')!.click();
 const message = () => root.querySelector('[role=status]')!.textContent;
 
@@ -24,7 +25,10 @@ test('shows usage, and does not call a model until asked', async () => {
   await showSettingsPage(root, 'https://api.test', client({ getStatus }), directory);
   expect(root.textContent).toContain('0.0123');
   expect(root.textContent).toContain('No price set');
-  expect([...root.querySelectorAll('tr')].at(-1)!.textContent).toBe('improve9423');
+  const rows = [...root.querySelectorAll('tr')].map((row) => row.textContent);
+  expect(rows).toContain('improve9423');
+  expect(rows.slice(-2)).toEqual(['ShopReviews of web2710.5000', 'p2Work items2710.5000']);
+  expect(root.querySelector('.warning')!.textContent).toContain('900 of');
   expect(root.querySelector('b')).toBeNull();
   expect(getStatus).not.toHaveBeenCalled();
 });
@@ -58,7 +62,7 @@ test('shows errors in place', async () => {
 });
 
 test('says when there is no usage yet', async () => {
-  await showSettingsPage(root, 'https://api.test', client({ getUsage: async () => ({ days: 30, rows: [], outcomes: [] }) }), directory);
+  await showSettingsPage(root, 'https://api.test', client({ getUsage: async () => ({ days: 30, month: { tokens: 0, limit: 5 }, places: [], rows: [], outcomes: [] }) }), directory);
   expect(root.textContent).toContain('No requests in the last 30 days');
 });
 

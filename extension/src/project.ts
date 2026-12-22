@@ -2,7 +2,7 @@ import * as SDK from 'azure-devops-extension-sdk';
 import { createAdminClient } from './adminClient';
 import { createAzdoApi } from './azdoApi';
 import { el } from './dom';
-import { findProfilePlaces } from './profileForm';
+import { checkProfile, findProfilePlaces } from './profileForm';
 import { showProjectSettings } from './projectSettings';
 import { createReviewSetup } from './reviewSetup';
 import { showReviewSetup } from './reviewSetupPage';
@@ -18,6 +18,6 @@ startPage(async (root) => {
   const call = createAzdoApi({ organization, getToken });
   const [general, reviews] = [el('div'), el('div')];
   root.replaceChildren(general, reviews);
-  void showProjectSettings(general, client, project.id, { getPlaces: () => findProfilePlaces(call, project.id), draft: () => client.draftProfile(project.id) });
+  void showProjectSettings(general, client, project.id, { getPlaces: () => findProfilePlaces(call, project.id), draft: () => client.draftProfile(project.id), check: (profile) => checkProfile(call, project.id, profile) });
   void showReviewSetup(reviews, { client, projectId: project.id, setup: createReviewSetup(call, organization, project) });
 });

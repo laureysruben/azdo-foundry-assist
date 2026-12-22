@@ -3,7 +3,10 @@
 Azure DevOps Services extension that uses your own Microsoft Foundry model.
 The assistant sits in the work item form. It can summarize, improve texts, write acceptance criteria,
 split work into child items, write test cases and find gaps. Nothing is saved or created until you
-choose it. A pipeline task can also review pull requests. See [PLAN.md](PLAN.md).
+choose it. A pipeline task can also review pull requests.
+
+[User guide](docs/user-guide.md) · [Administrator guide](docs/admin-guide.md) · [Where data goes](docs/data.md) ·
+[Test plan](docs/test-plan.md) · [Plan](PLAN-1.0.md)
 
 | Folder | Contents |
 |---|---|
@@ -162,12 +165,8 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
 window, and repeat steps 4, 5 and 6.
 
-From 0.4 to 0.5, use this order, because the new backend refuses requests from the old extension:
-
-1. Upload the extension (steps 5 and 6).
-2. Have an organization administrator approve the new permissions under Organization settings > Extensions:
-   reading projects, and reading people and groups. Until then the old version stays active.
-3. Check that the extension shows version 0.5, then update the backend (step 4).
+From 0.4 to a later version, follow [the administrator guide](docs/admin-guide.md#update): upload the extension first,
+approve its new permissions, and only then update the backend.
 
 ## Settings
 
@@ -176,7 +175,9 @@ feature. Members of **Project Collection Administrators** can also change there:
 
 - which features are on, and whether everyone or only selected people and groups can use them
 - which projects can use the assistant, and whether new projects can
-- the model for each feature, and the daily limits
+- the model for each feature, the daily limits, and the monthly token limit of the organization
+
+They also see the usage per project and repository
 
 Project settings > Extensions > **Foundry Assist** lets project administrators turn the assistant or single
 features off for their project. They cannot turn on what the organization turned off. Pull request reviews
@@ -194,6 +195,7 @@ These app settings on the Function App hold the defaults:
 | `FOUNDRY_DEPLOYMENTS` | Other deployments that administrators can choose, separated by commas |
 | `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
 | `DAILY_REVIEW_LIMIT` | Pull request reviews per day for each pipeline identity (default 100) |
+| `MONTHLY_TOKEN_LIMIT` | Tokens in and out for the whole organization per calendar month (default 20,000,000). Everything stops at this limit |
 | `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
 
 Creating the backend again with the Bicep template replaces settings you changed by hand.
@@ -280,7 +282,10 @@ takes a pull request again. The first run then waits until someone chooses **Per
 - Each linked repository uses the exclusions in its own `.foundry-review.json`.
 - Repositories in another project also need rights for the build account and **Limit job authorization scope to current
   project** turned off. A project where the assistant is off is never read.
-- When a linked repository cannot be read, the review goes on without it and the log says so.
+- When the code of a linked repository cannot be fetched, the review goes on without it and the log says so. But when
+  Azure DevOps cannot find the repository or branch at all, for example after a rename, the pipeline does not start. The settings page then
+  says that the pipeline file differs: select the repository and save again.
+- In a pipeline file made by hand, check out each linked repository with `path: s/linked-<repository ID>`.
 
 ## Checking quality
 

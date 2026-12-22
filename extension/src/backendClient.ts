@@ -20,7 +20,7 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   403: 'This feature is turned off here or not available to you. Ask an admin.',
   404: 'The backend does not know this feature yet. Ask an admin to update it.',
   413: 'This work item is too long.',
-  429: 'You reached the daily limit. It resets at midnight UTC.',
+  429: 'You reached your daily limit, which resets at midnight UTC, or the organization reached its monthly limit.',
   502: 'The AI service could not answer. Try again.',
 };
 

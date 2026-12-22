@@ -38,7 +38,7 @@ beforeAll(async () => {
     'src/orders.ts': 'export function total(a) {\n  return a;\n}\n', 'src/café.ts': "total('x');\n", 'src/deep/er/est/file.ts': 'x', ':(top)odd.txt': 'odd total(',
     '.env': 'total(SECRET)', 'private/plan.md': 'total(SECRET)', 'dist/bundle.js': `rare ${'z'.repeat(1_000)}\n`.repeat(6_000), 'zz/last.ts': 'rare', 'géheim/a.txt': 'total(SECRET)', 'logo.bin': Buffer.from('total(\0'), 'long.txt': Array.from({ length: 1_000 }, (_, i) => `row ${i + 1} ${'y'.repeat(400)}`).join('\n'),
   }, () => { if (process.platform !== 'win32') symlinkSync('/etc/hosts', join(web, 'link')); });
-  createRepository(join(root, 's', 'left-over'), { 'a.txt': 'Total(SECRET)' });
+  for (const folder of ['left-over', linkedFolder('unlinked')]) createRepository(join(root, 's', folder), { 'a.txt': 'Total(SECRET)' });
   createRepository(join(root, 's', linkedFolder(BILLING.id)), { 'README.md': '# Billing\n\n![logo](x)\nSends invoices.\n', 'src/deep/a.cs': 'Total(2);' });
   createRepository(join(root, 's', 'api'), { 'client.cs': 'Total(1);', 'hidden/a.txt': 'Total(SECRET)', '.foundry-review.json': '{"exclude":["hidden"]}' });
   mkdirSync(join(root, 's', 'not-a-repository'));

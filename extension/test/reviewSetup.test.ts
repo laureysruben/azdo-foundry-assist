@@ -16,15 +16,16 @@ const MAIN = [{ repositoryId: WEB, refName: 'refs/heads/main' }];
 
 /** A small Azure DevOps that remembers what the setup does. */
 function fakeAzureDevOps(start: { files?: Record<string, string>; staleBranch?: boolean } = {}) {
-  const world = { files: { ...start.files } as Record<string, string>, pullRequests: [] as any[], pipelines: [] as any[], policies: [] as any[], pushes: [] as any[] };
+  const world = { files: { ...start.files } as Record<string, string>, pullRequests: [] as any[], pipelines: [] as any[], policies: [] as any[], pushes: [] as any[], proposed: '' };
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const handle = (method: string, path: string, query: URLSearchParams, body: any): Response => {
     const [, repository = '', rest = ''] = /git\/repositories\/([^/]+)\/?(.*)$/.exec(path) ?? [];
     const inProject = (id: string, name: string, extra = {}) => ({ id, name, defaultBranch: 'refs/heads/main', project: { id: PROJECT, name: 'My Project' }, ...extra });
     if (path === '/our-org/_apis/git/repositories') return json({ value: [inProject(BILLING, 'billing', { defaultBranch: 'refs/heads/develop', project: { id: BILLING, name: 'Finance' } }), inProject(WEB, 'web shop'), inProject(API, 'api'), inProject(PROJECT, 'old', { isDisabled: true })] });
     if (path.endsWith('/git/repositories')) return json({ value: [{ id: WEB, name: 'web shop', defaultBranch: 'refs/heads/main' }, { id: API, name: 'api', defaultBranch: 'refs/heads/main' }, { id: PROJECT, name: 'old', isDisabled: true }] });
+    if (rest === 'items' && query.get('versionDescriptor.version')) return json({ content: world.proposed });
     if (rest === 'items') return world.files[repository] === undefined ? json({ message: 'TF401174: not found' }, 404) : json({ content: world.files[repository] });
-    if (rest === 'refs') return json({ value: [{ name: 'refs/heads/main-old', objectId: 'wrong' }, { name: 'refs/heads/main', objectId: 'tip' }] });
+    if (rest === 'refs') return json({ value: [{ name: 'refs/heads/main-old', objectId: 'wrong' }, { name: 'refs/heads/main', objectId: 'tip' }, { name: 'refs/heads/foundry-assist/setup', objectId: 'setup tip' }] });
     if (rest === 'pushes') { if (start.staleBranch) return json({ message: 'TF401028' }, 409); world.pushes.push(body); return json({}, 201); }
     if (rest === 'pullrequests') { world.pullRequests.push({ ...body, pullRequestId: 9, repository: { id: repository } }); return json({ pullRequestId: 9 }, 201); }
     if (path.endsWith('/git/pullrequests')) return json({ value: world.pullRequests });
@@ -107,9 +108,12 @@ describe('the review setup page', () => {
     await vi.waitFor(() => expect(message()).toBe('web shop: Off'));
     expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isEnabled: false, settings: { filenamePatterns: ['/src/*'] } });
     expect(world.policies.find(({ id }) => id === 2)).toMatchObject({ isEnabled: true });
+    world.policies.push({ id: 3, isEnabled: false, settings: { buildDefinitionId: 70, manualQueueOnly: true, scope: [{ repositoryId: WEB, refName: 'refs/heads/release' }] } });
+    await open(setup, { repositories: { [WEB]: { mode: 'off' } } });
     select('web shop', 'every');
     click('Save and set up selected');
-    await vi.waitFor(() => expect(message()).toBe('web shop: ready.'));
+    await vi.waitFor(() => expect(message()).toBe('web shop: Working'));
+    expect(world.policies.find(({ id }) => id === 3)).toMatchObject({ isEnabled: true, settings: { manualQueueOnly: false } });
     expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isEnabled: true, settings: { manualQueueOnly: false } });
     expect(world.pipelines).toHaveLength(2);
   });
@@ -176,12 +180,46 @@ describe('the review setup page', () => {
       type: git
       name: "Finance/billing"
       ref: "refs/heads/develop"
-pool:`);
+pool:
+  vmImage: ubuntu-latest
+workspace:
+  clean: resources
+steps:`);
     expect(content).toContain(`  - checkout: linked2
     fetchDepth: 1
     path: s/linked-${BILLING}
     continueOnError: true
   - task: FoundryReview@0`);
+  });
+
+  test('updates an open setup pull request with new links, but not twice', async () => {
+    const { world, setup } = fakeAzureDevOps({ files: {} });
+    await open(setup);
+    select('web shop');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toContain('/pullrequest/9'));
+    world.proposed = file;
+    select('web shop');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toContain('merge the pull request first'));
+    const press = (text: string) => [...row('web shop').querySelectorAll('button')].find((button) => button.textContent === text)!.click();
+    press('Choose');
+    press('Link everything in this project');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toContain('again after its update'));
+    expect(world.pushes).toHaveLength(2);
+    expect(world.pushes[1].refUpdates).toEqual([{ name: 'refs/heads/foundry-assist/setup', oldObjectId: 'setup tip' }]);
+  });
+
+  test('notices a linked repository that was renamed or is gone', async () => {
+    const old = { id: API, projectId: PROJECT, name: 'old api', branch: 'refs/heads/main' };
+    const gone = { ...old, id: PROJECT, name: 'gone' };
+    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: createReviewFile(null, [old]) } });
+    world.pipelines = [{ id: 70, repository: WEB, process: { yamlFilename: 'foundry-review.yml' } }];
+    world.policies = [{ id: 1, isEnabled: true, settings: { buildDefinitionId: 70, scope: MAIN } }];
+    await open(setup, { repositories: { [WEB]: { linked: [old, gone] } } });
+    expect(row('web shop').textContent).toContain('differs');
+    expect(row('web shop').querySelector('span')!.textContent).toBe('api, gone (not found, or you cannot open it)');
   });
 
   test('allows no more links than a review can read', async () => {

@@ -10,7 +10,10 @@ export async function showProjectSettings(root: HTMLElement, client: Pick<AdminC
   root.replaceChildren(el('h1', {}, 'Foundry Assist'), el('p', {}, 'Turn the assistant off for this project, or only some features. An organization administrator decides what is available and who can use it.'), section);
   await showSettingsSection(section, {
     load: () => client.getProjectSettings(projectId),
-    save: (settings: ProjectSettings, version) => client.saveProjectSettings(projectId, settings, version),
+    save: async (settings: ProjectSettings, version) => {
+      if (settings.profile) await profileOptions.check(settings.profile);
+      return client.saveProjectSettings(projectId, settings, version);
+    },
     build: async ({ settings, available }) => {
       const profile = await buildProfileForm(settings, profileOptions);
       const enabled = el('input', { type: 'checkbox', checked: settings.enabled });

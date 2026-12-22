@@ -14,14 +14,23 @@ export interface ProfileOptions {
   /** Repositories and wikis that can hold the profile. */
   readonly getPlaces: () => Promise<readonly { readonly id: string; readonly name: string }[]>;
   readonly draft: () => Promise<string>;
+  /** Fails when the profile cannot be read. */
+  readonly check: (profile: NonNullable<ProjectSettings['profile']>) => Promise<void>;
+}
+
+export async function checkProfile(call: CallAzdo, projectId: string, { repositoryId, path }: NonNullable<ProjectSettings['profile']>): Promise<void> {
+  const query = { path, includeContent: 'true', $format: 'json' };
+  const file = await call(`${projectId}/_apis/git/repositories/${repositoryId}/items`, z.object({ content: z.string().default('') }), { query }).catch(() => null);
+  if (!file?.content.trim()) throw new Error(`Nothing was saved. The product profile "${path}" does not exist, or is empty.`);
 }
 
 export async function findProfilePlaces(call: CallAzdo, projectId: string) {
   const [repositories, wikis] = await Promise.all([
     call(`${projectId}/_apis/git/repositories`, listOf(z.object({ id: z.string(), name: z.string() }))),
-    call(`${projectId}/_apis/wiki/wikis`, listOf(z.object({ repositoryId: z.string(), name: z.string() }))).catch(() => ({ value: [] })),
+    call(`${projectId}/_apis/wiki/wikis`, listOf(z.object({ repositoryId: z.string(), name: z.string(), type: z.string().optional() }))).catch(() => ({ value: [] })),
   ]);
-  const inWikis = wikis.value.map(({ repositoryId, name }) => ({ id: repositoryId, name: `Wiki: ${name}` }));
+  // Other wikis are folders in a repository, which is in the list already.
+  const inWikis = wikis.value.filter(({ type }) => type !== 'codeWiki').map(({ repositoryId, name }) => ({ id: repositoryId, name: `Wiki: ${name}` }));
   const known = new Set(inWikis.map(({ id }) => id));
   return [...inWikis, ...repositories.value.filter(({ id }) => !known.has(id))];
 }

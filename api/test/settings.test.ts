@@ -104,7 +104,7 @@ describe('settings endpoints', () => {
     const handler = createSettingsHandler({
       verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd' }), store, log,
       directory: { isOrganizationAdmin: async () => organizationAdmin, isProjectAdmin: async () => projectAdmin },
-      config: { deployments: ['small'], dailySummaryLimit: 50, dailyReviewLimit: 100 },
+      config: { deployments: ['small'], dailySummaryLimit: 50, dailyReviewLimit: 100, monthlyTokenLimit: 1_000 },
     });
     const send = (method: 'GET' | 'PUT', query = '', body?: unknown) =>
       handler(method)(new Request(`http://x/api/settings${query}`, { method, headers: { authorization: 'Bearer t' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
@@ -113,7 +113,7 @@ describe('settings endpoints', () => {
 
   test('saves and returns the settings of the organization with their history', async () => {
     const { send } = setup();
-    expect((await send('GET')).jsonBody).toEqual({ settings: defaults, version: null, history: [], deployments: ['small'], defaults: { requests: 50, reviews: 100 } });
+    expect((await send('GET')).jsonBody).toEqual({ settings: defaults, version: null, history: [], deployments: ['small'], defaults: { requests: 50, reviews: 100, monthlyTokens: 1_000 } });
     const settings = { ...defaults, projects: { enabledByDefault: false, exceptions: {} } };
     const saved = await send('PUT', '', { settings, version: null });
     expect(saved.jsonBody).toMatchObject({ settings, history: [{ by: 'Ann', changes: ['projects.enabledByDefault: true → false'] }] });
@@ -153,7 +153,7 @@ describe('settings endpoints', () => {
     ['no version', '', { settings: {} }, 400],
     ['an unknown model', '', { settings: { features: { summary: { deployment: 'huge' } } }, version: null }, 400],
     ['a limit of zero', '', { settings: { dailyLimits: { requests: 0 } }, version: null }, 400],
-    ['a very long body', '', 'x'.repeat(300_000), 413],
+    ['a very long body', '', 'x'.repeat(500_000), 413],
   ])('refuses %s', async (_name, query, body, status) => {
     const { send, store } = setup();
     expect((await send('PUT', query, body)).status).toBe(status);

@@ -67,7 +67,9 @@ const readProfile = async ({ read, projectId, settings: { profile } }: ContextOp
 async function readRelated({ read, projectId, workItemId }: ContextOptions): Promise<readonly RelatedItem[]> {
   if (workItemId === 0) return [];
   const readItem = (id: number) => read(`${projectId}/_apis/wit/workitems/${id}`, itemSchema, { query: { $expand: 'relations' } });
-  const item = await readItem(workItemId);
+  const [item, { name: project }] = await Promise.all([readItem(workItemId), read(`_apis/projects/${projectId}`, z.object({ name: z.string() }))]);
+  // The access rules were checked for this project only.
+  if (item.fields['System.TeamProject'] !== project) return [];
   const [parentId] = linksOf(item, (rel) => rel === PARENT);
   const parent = parentId === undefined ? null : await readItem(parentId).catch(() => null); // it can be in a project that this person cannot open
   const relations = new Map<number, RelatedItem['relation']>([
@@ -80,7 +82,6 @@ async function readRelated({ read, projectId, workItemId }: ContextOptions): Pro
 
   const fields = ['System.WorkItemType', 'System.Title', 'System.State', 'System.TeamProject', 'System.Description'];
   const { value } = await read('_apis/wit/workitems', workItemsSchema, { query: { ids: [...relations.keys()].join(','), fields: fields.join(','), errorPolicy: 'omit' } });
-  const project = item.fields['System.TeamProject'];
   return value.flatMap((entry) => {
     const relation = entry && relations.get(entry.id);
     // The assistant can be turned off in another project, so nothing from there goes to the model.

@@ -9,7 +9,8 @@ import { describeError, failure, forMembers, parseJson, success, type Caller, ty
 import type { Policy } from './policy';
 import type { AnySettings, Scope, SettingsStore } from './settingsStore';
 
-const MAX_BODY_LENGTH = 250_000;
+/** Must stay below what one row in Table storage can hold: 1 MB, with two bytes per character. */
+const MAX_BODY_LENGTH = 450_000;
 const SAVE_SCHEMAS = {
   organization: saveRequestSchema(organizationSettingsSchema),
   project: saveRequestSchema(projectSettingsSchema),
@@ -20,7 +21,7 @@ interface SettingsDependencies {
   readonly verifyCaller: VerifyCaller;
   readonly store: SettingsStore;
   readonly directory: Pick<Directory, 'isOrganizationAdmin' | 'isProjectAdmin'>;
-  readonly config: Pick<Config, 'deployments' | 'dailySummaryLimit' | 'dailyReviewLimit'>;
+  readonly config: Pick<Config, 'deployments' | 'dailySummaryLimit' | 'dailyReviewLimit' | 'monthlyTokenLimit'>;
   readonly log: Log;
 }
 
@@ -28,7 +29,7 @@ interface SettingsDependencies {
 export function createSettingsHandler({ verifyCaller, store, directory, config, log }: SettingsDependencies) {
   const describeOrganization = async (): Promise<OrganizationSettingsReply> => {
     const [saved, history] = await Promise.all([store.getOrganization(), store.getHistory({ kind: 'organization' })]);
-    const defaults = { requests: config.dailySummaryLimit, reviews: config.dailyReviewLimit };
+    const defaults = { requests: config.dailySummaryLimit, reviews: config.dailyReviewLimit, monthlyTokens: config.monthlyTokenLimit };
     return { ...saved, history, deployments: [...config.deployments], defaults };
   };
   const describeProject = async (projectId: string): Promise<ProjectSettingsReply> => {

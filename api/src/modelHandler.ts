@@ -4,7 +4,7 @@ import type { UseDailyLimit } from './dailyLimit';
 import type { AskModel, Prompt } from './foundry';
 import { describeError, failure, forMembers, parseJson, success, type Caller, type Log, type VerifyCaller } from './http';
 import type { Authorize, Decision } from './policy';
-import { recordSafely } from './usage';
+import { recordSafely, type Place } from './usage';
 
 const MODEL_TIMEOUT_MS = 120_000;
 /** Azure ends a request without an answer after 230 seconds. */
@@ -16,12 +16,14 @@ export interface ModelDependencies {
   /** Decides whether this caller may use the feature in the project, and with which model and limit. */
   readonly authorize: Authorize;
   readonly modelFor: (deployment: string) => AskModel;
-  readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null) => Promise<void>;
+  readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null, place: Place) => Promise<void>;
+  /** All tokens that the organization used this month. */
+  readonly getMonthTokens: () => Promise<number>;
   readonly log: Log;
 }
 
 /** Asks the model one question and checks that the answer has the right form. */
-export type AskFor = <T>(prompt: Prompt, schema: z.ZodType<T>) => Promise<T>;
+export type AskFor = <T>(prompt: Prompt, schema: z.ZodType<T>, timeoutMs?: number) => Promise<T>;
 export class UnusableAnswer extends Error {}
 
 interface Job {
@@ -42,7 +44,7 @@ interface ModelEndpoint {
 
 /** Logs who, which feature, how long and how many tokens. Never logs input text or model output. */
 export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelDependencies) {
-  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, log } = dependencies;
+  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, getMonthTokens, log } = dependencies;
   return forMembers(verifyCaller, async (request, caller) => {
     const { userId } = caller;
     if (Number(request.headers.get('content-length')) > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
@@ -64,21 +66,26 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
       log('info', 'Request refused', { userId, feature, projectId, repositoryId, reason: decision.reason, accountType: caller.descriptor.split(';')[0] });
       return failure(403, 'This feature is turned off here or not available to you.');
     }
-    const { deployment, dailyLimit } = decision;
+    const { deployment, dailyLimit, monthlyTokens } = decision;
 
     try {
+      // Requests that run at the same time can pass this limit a little.
+      if ((await getMonthTokens()) >= monthlyTokens) {
+        log('error', 'Monthly token limit reached', { monthlyTokens });
+        return failure(429, 'The organization reached its monthly limit.');
+      }
       if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
-      log('error', 'Daily limit check failed', { userId, ...describeError(error) });
-      return failure(503, 'The daily limit could not be checked. Try again shortly.');
+      log('error', 'Limit check failed', { userId, ...describeError(error) });
+      return failure(503, 'The limits could not be checked. Try again shortly.');
     }
 
     const startedAt = Date.now();
     const overall = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
     let usage: Usage | null = null;
     const askModel = modelFor(deployment);
-    const ask: AskFor = async (prompt, schema) => {
-      const reply = await askModel(prompt, AbortSignal.any([overall, AbortSignal.timeout(MODEL_TIMEOUT_MS)]));
+    const ask: AskFor = async (prompt, schema, timeoutMs = MODEL_TIMEOUT_MS) => {
+      const reply = await askModel(prompt, AbortSignal.any([overall, AbortSignal.timeout(Math.min(timeoutMs, MODEL_TIMEOUT_MS))]));
       if (reply.usage) usage = { inputTokens: (usage?.inputTokens ?? 0) + reply.usage.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + reply.usage.outputTokens };
       const result = schema.safeParse(parseJson(reply.text));
       if (reply.truncated || !result.success) throw new UnusableAnswer(reply.truncated ? 'cut off' : 'wrong form');
@@ -97,7 +104,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
       log('error', 'Model request failed', { ...details(), ...describeError(error) });
       return failure(502, 'The AI service could not answer. Try again shortly.');
     } finally {
-      await recordSafely(() => recordUsage(feature, deployment, usage), log);
+      await recordSafely(() => recordUsage(feature, deployment, usage, { projectId, ...(repositoryId ? { repositoryId } : {}) }), log);
     }
   });
 }

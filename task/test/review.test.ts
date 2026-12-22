@@ -73,6 +73,16 @@ const inline = (world: World) => world.threads.filter((t) => t.threadContext);
 const a = { base: { '/src/a.ts': 'one\ntwo\nthree' }, source: { '/src/a.ts': 'one\nTWO\nthree' }, changes: [edit('/src/a.ts')] };
 
 describe('reviewing a pull request', () => {
+  test('passes the linked repositories on, and says which are not checked out', async () => {
+    const { client } = fakeAzureDevOps(a);
+    const log = vi.fn();
+    const linked = [{ id: '1', name: 'api' }, { id: '2', name: 'gone' }];
+    const none = vi.fn(async () => ({ code: 1, output: Buffer.from(''), truncated: false }));
+    const repository = (name: string): Repository => ({ name, git: none, commit: 'c', isExcluded: () => false });
+    await run(client, answer([]), { linked, repositories: [repository('web'), repository('api')], log });
+    expect(log.mock.calls.flat().join('\n')).toContain('not searched: gone. Check');
+  });
+
   test('places comments and one closed summary', async () => {
     const { world, client } = fakeAzureDevOps(a);
     const askForReview = answer([comment(2)]);

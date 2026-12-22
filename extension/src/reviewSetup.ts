@@ -63,9 +63,9 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
   const api = `${project.id}/_apis`;
   const urlOf = (repository: string, pullRequestId: number) =>
     `${rootOf(organization)}/${encodeURIComponent(project.name)}/_git/${encodeURIComponent(repository)}/pullrequest/${pullRequestId}`;
-  const getFile = async (repositoryId: string): Promise<string | null> => {
+  const getFile = async (repositoryId: string, branch?: string): Promise<string | null> => {
     try {
-      const query = { path: REVIEW_FILE, includeContent: 'true', $format: 'json' };
+      const query = { path: REVIEW_FILE, includeContent: 'true', $format: 'json', ...(branch ? { 'versionDescriptor.versionType': 'branch', 'versionDescriptor.version': branch.replace('refs/heads/', '') } : {}) };
       return (await call(`${api}/git/repositories/${repositoryId}/items`, z.object({ content: z.string().default('') }), { query })).content;
     } catch (error) {
       if (error instanceof AzdoError && error.status === 404) return null;
@@ -108,18 +108,28 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
     /** Opens a pull request, so that the main branch never changes without a review. Returns its address. */
     async proposeFile({ id, name, defaultBranch, file }: RepositorySetup, content: string): Promise<string> {
       if (!defaultBranch) throw new Error('This repository is empty.');
-      const { value } = await call(`${api}/git/repositories/${id}/refs`, listOf(z.object({ name: z.string(), objectId: z.string() })), { query: { filter: defaultBranch.replace(/^refs\//, '') } });
-      const base = value.find((ref) => ref.name === defaultBranch);
-      if (!base) throw new Error('The default branch could not be found.');
-      const change = { changeType: file === null ? 'add' : 'edit', item: { path: REVIEW_FILE }, newContent: { content, contentType: 'rawtext' } };
-      const push = { refUpdates: [{ name: SETUP_BRANCH, oldObjectId: base.objectId }], commits: [{ comment: 'Review pull requests with AI', changes: [change] }] };
-      await call(`${api}/git/repositories/${id}/pushes`, z.unknown(), { method: 'POST', body: push }).catch((error: unknown) => {
+      await pushFile(id, defaultBranch, file === null ? 'add' : 'edit', content).catch((error: unknown) => {
         if (error instanceof AzdoError && error.status === 409) throw new Error('The branch foundry-assist/setup is left from an earlier setup. Delete it, then try again.');
         throw error;
       });
       const description = 'Adds the pipeline that reviews pull requests with AI. After the merge, finish the setup under Project settings > Foundry Assist.';
       const body = { sourceRefName: SETUP_BRANCH, targetRefName: defaultBranch, title: 'Review pull requests with AI', description };
       return urlOf(name, (await call(`${api}/git/repositories/${id}/pullrequests`, z.object({ pullRequestId: z.number() }), { method: 'POST', body })).pullRequestId);
+    },
+
+    /** Brings an open setup pull request up to date with the choices of now. False when it already was. */
+    async updateProposal({ id }: RepositorySetup, content: string): Promise<boolean> {
+      const proposed = await getFile(id, SETUP_BRANCH);
+      if (proposed !== null && isSameFile(proposed, content)) return false;
+      await pushFile(id, SETUP_BRANCH, proposed === null ? 'add' : 'edit', content);
+      return true;
+    },
+
+    /** Switches the policies on again after "Off", also those on other branches. */
+    async restore({ policies }: RepositorySetup, mode: AutoReview): Promise<readonly Policy[]> {
+      const restored = policies.map((policy) => ({ ...withMode(policy, mode), isEnabled: true }));
+      for (const policy of restored) await updatePolicy(policy);
+      return restored;
     },
 
     /** Makes the existing policies start at the chosen moment. "Off" switches them off, so that nothing is lost. */
@@ -154,6 +164,15 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
     },
   };
 
+  /** Adds a commit to the setup branch, on top of the given branch. */
+  async function pushFile(repositoryId: string, base: string, changeType: 'add' | 'edit', content: string): Promise<void> {
+    const { value } = await call(`${api}/git/repositories/${repositoryId}/refs`, listOf(z.object({ name: z.string(), objectId: z.string() })), { query: { filter: base.replace(/^refs\//, '') } });
+    const tip = value.find(({ name }) => name === base);
+    if (!tip) throw new Error(`The branch ${base.replace('refs/heads/', '')} could not be found.`);
+    const change = { changeType, item: { path: REVIEW_FILE }, newContent: { content, contentType: 'rawtext' } };
+    const push = { refUpdates: [{ name: SETUP_BRANCH, oldObjectId: tip.objectId }], commits: [{ comment: 'Review pull requests with AI', changes: [change] }] };
+    await call(`${api}/git/repositories/${repositoryId}/pushes`, z.unknown(), { method: 'POST', body: push });
+  }
   async function createPipeline(repositoryId: string, name: string): Promise<number> {
     const configuration = { type: 'yaml', path: REVIEW_FILE, repository: { id: repositoryId, type: 'azureReposGit' } };
     return (await call(`${api}/pipelines`, idSchema, { method: 'POST', body: { name: `AI review - ${name}`, folder: PIPELINE_FOLDER, configuration } })).id;

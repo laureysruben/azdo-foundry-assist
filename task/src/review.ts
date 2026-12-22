@@ -59,7 +59,7 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
   const repositories = await findRepositories(isExcluded, details.sourceCommit, linked);
   if (repositories.length === 0) log('The code of this pull request is not checked out, so only the changed lines are reviewed.');
   const missing = linked.filter(({ name }) => !repositories.some((repository) => repository.name === name));
-  if (repositories.length > 0 && missing.length > 0) log(`These linked repositories are not checked out, so they were not searched: ${missing.map(({ name }) => name).join(', ')}. Check the pipeline file and the permissions of the build account.`);
+  if (repositories.length > 0 && missing.length > 0) log(`These linked repositories are not checked out, so they were not searched: ${missing.map(({ name }) => name).join(', ')}. Check the pipeline file, the permissions of the build account, and .foundry-review.json in those repositories.`);
   const investigation = await investigate({
     ask,
     runLookup: repositories.length > 0 ? createLookups(repositories) : null,

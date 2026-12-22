@@ -119,6 +119,6 @@ test('finds active people and groups', async () => {
 test('finds places for the product profile, also without permission for wikis', async () => {
   const make = (wikis: Response) => createAzdoApi({ organization: 'our-org', getToken: async () => 'tok', fetchFn: async (input) =>
     String(input).includes('/wiki/') ? wikis : Response.json({ value: [{ id: 'r1', name: 'web' }, { id: 'w1', name: 'Shop.wiki' }] }) });
-  expect(await findProfilePlaces(make(Response.json({ value: [{ repositoryId: 'w1', name: 'Shop.wiki' }] })), 'p')).toEqual([{ id: 'w1', name: 'Wiki: Shop.wiki' }, { id: 'r1', name: 'web' }]);
+  expect(await findProfilePlaces(make(Response.json({ value: [{ repositoryId: 'w1', name: 'Shop.wiki', type: 'projectWiki' }, { repositoryId: 'r1', name: 'web docs', type: 'codeWiki' }] })), 'p')).toEqual([{ id: 'w1', name: 'Wiki: Shop.wiki' }, { id: 'r1', name: 'web' }]);
   expect(await findProfilePlaces(make(Response.json({}, { status: 403 })), 'p')).toHaveLength(2);
 });

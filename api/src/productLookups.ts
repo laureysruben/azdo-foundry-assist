@@ -1,7 +1,8 @@
 import { fieldToText, type LookupTool, type ProductLookup, type Source } from '@assist/shared';
-import { createExclusions, parseRules, RULES_PATH, type IsExcluded } from '@assist/shared/files';
 import { z } from 'zod';
 import { readFile, type Read } from './azdoReader';
+import { createExclusionReader } from './exclusionReader';
+import { describeError, type Log } from './http';
 import { toItemSource, workItemsSchema } from './productContext';
 
 const MAX_ANSWER_LENGTH = 6_000;
@@ -23,6 +24,8 @@ const codeHitSchema = z.object({
   matches: z.record(z.string(), z.array(z.object({ charOffset: z.number() }))).default({}),
 });
 
+const wikisSchema = z.object({ value: z.array(z.object({ id: z.string(), repositoryId: z.string(), mappedPath: z.string().default('/') })) });
+
 export interface LookupAnswer {
   readonly text: string;
   readonly sources: readonly Source[];
@@ -34,10 +37,11 @@ interface LookupOptions {
   readonly read: Read;
   readonly root: string;
   readonly projectId: string;
+  readonly log: Log;
 }
 
 /** Searches in one project with the caller's own token. Answers with text for the model and the places it came from. */
-export function createProductLookups({ read, root, projectId }: LookupOptions): RunProductLookup {
+export function createProductLookups({ read, root, projectId, log }: LookupOptions): RunProductLookup {
   const getName = once(async () => (await read(`_apis/projects/${projectId}`, projectSchema)).name);
   const search = async <T extends z.ZodType>(kind: string, projectFilter: string, query: string, top: number, hit: T) => {
     const filters = { [projectFilter]: [await getName()] };
@@ -58,34 +62,37 @@ export function createProductLookups({ read, root, projectId }: LookupOptions): 
     }));
   };
 
+  const getExclusions = createExclusionReader(read, projectId);
+  const getWikis = once(async () => (await read(`${projectId}/_apis/wiki/wikis`, wikisSchema)).value);
   const wiki: Search = async (query) => {
-    const hits = await search('wiki', 'Project', query, MAX_FILES, wikiHitSchema);
-    return combine(await Promise.all(hits.map(async (hit) => {
-      const path = toPagePath(hit.path);
+    const [hits, wikis] = await Promise.all([search('wiki', 'Project', query, MAX_FILES, wikiHitSchema), getWikis()]);
+    const found = await Promise.all(hits.map(skipFailed(async (hit) => {
+      const { repositoryId, mappedPath } = wikis.find(({ id }) => id === hit.wiki.id) ?? {};
+      if (!repositoryId || !mappedPath) return null;
+      // A wiki can be a folder of a repository with code. It is not documented whether the path includes that folder.
+      const file = hit.path.startsWith(`${mappedPath}/`) ? hit.path.slice(mappedPath.length) : hit.path;
+      const isExcluded = await getExclusions(repositoryId);
+      if (isExcluded(file) || isExcluded(`${mappedPath}${file}`.replaceAll('//', '/'))) return null;
+
+      const path = toPagePath(file);
       const text = await read(`${projectId}/_apis/wiki/wikis/${encodeURIComponent(hit.wiki.id)}/pages`, z.object({ content: z.string().default('') }), { query: { path, includeContent: 'true' } })
         .then(({ content }) => content.slice(0, PAGE_LENGTH))
         .catch(() => hit.hits.flatMap(({ highlights }) => highlights).join('\n').replace(/<\/?highlighthit>/g, '')); // the parts that matched
       const url = `${root}/${projectId}/_wiki/wikis/${encodeURIComponent(hit.wiki.name)}?${new URLSearchParams({ pagePath: path })}`;
       return { source: { label: `wiki:${path}`, title: `Wiki: ${path}`, url }, text };
     })));
+    return combine(found.filter((page) => page !== null));
   };
 
-  const getExclusions = rememberBy(async (repositoryId: string): Promise<IsExcluded> => {
-    const rules = await readFile(read, projectId, repositoryId, RULES_PATH, MAX_FILE_LENGTH).catch((error: unknown) => {
-      if ((error as { status?: unknown }).status === 404) return undefined;
-      throw error;
-    });
-    return createExclusions(parseRules(rules));
-  });
   const code: Search = async (query) => {
     const hits = await search('code', 'Project', query, MAX_FILES * 2, codeHitSchema);
-    const allowed = await Promise.all(hits.map(async ({ repository, path }) => !(await getExclusions(repository.id))(path)));
-    const files = hits.filter((_hit, index) => allowed[index]).slice(0, MAX_FILES);
-    return combine(await Promise.all(files.map(async ({ repository, path, matches }) => {
+    const found = await Promise.all(hits.map(skipFailed(async ({ repository, path, matches }) => {
+      if ((await getExclusions(repository.id))(path)) return null;
       const content = await readFile(read, projectId, repository.id, path, MAX_FILE_LENGTH);
       const url = `${root}/${projectId}/_git/${encodeURIComponent(repository.name)}?${new URLSearchParams({ path })}`;
       return { source: { label: `${repository.name}${path}`, title: `${repository.name}${path}`, url }, text: showMatches(content, matches.content ?? []) };
     })));
+    return combine(found.filter((file) => file !== null).slice(0, MAX_FILES));
   };
 
   const searches: Readonly<Record<LookupTool, Search>> = { workItems, wiki, code };
@@ -93,7 +100,8 @@ export function createProductLookups({ read, root, projectId }: LookupOptions): 
     if (query.trim() === '') return { text: 'Give words to search for.', sources: [] };
     try {
       return await searches[tool](query.trim());
-    } catch {
+    } catch (error) {
+      log('info', 'Search failed', { tool, projectId, ...describeError(error) });
       return { text: 'This search is not available.', sources: [] }; // for example no permission, or code search is not installed
     }
   };
@@ -125,11 +133,5 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   let loaded: Promise<T> | null = null;
   return () => (loaded ??= load());
 }
-function rememberBy<T>(load: (key: string) => Promise<T>): (key: string) => Promise<T> {
-  const loaded = new Map<string, Promise<T>>();
-  return (key) => {
-    const value = loaded.get(key) ?? load(key);
-    loaded.set(key, value);
-    return value;
-  };
-}
+/** The search can list a file that was moved or deleted since. One such file must not hide the rest. */
+const skipFailed = <T, R>(run: (item: T) => Promise<R | null>) => (item: T): Promise<R | null> => run(item).catch(() => null);

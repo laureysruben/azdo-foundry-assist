@@ -22,6 +22,8 @@ interface Row {
   readonly repository: RepositorySetup;
   readonly box: HTMLInputElement;
   readonly mode: HTMLSelectElement;
+  /** The mode before any change on this page. */
+  readonly saved: AutoReview;
   readonly links: LinkPicker;
   readonly status: HTMLElement;
 }
@@ -84,7 +86,11 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
       const cancel = el('button', { type: 'button', className: 'secondary' }, 'Cancel');
       cancel.addEventListener('click', () => { status.replaceChildren(); form.disabled = false; });
       confirm.addEventListener('click', () => {
-        void runSelected(selected, 'Removing…', async () => undefined, async ({ repository }) => { await setup.remove(repository); return 'removed. The pipeline file stays in the repository, and so does everything made by hand.'; });
+        void runSelected(selected, 'Removing…', async () => undefined, async ({ repository }) => {
+          if (!repository.pipelines.some(({ isOwn }) => isOwn)) return 'nothing to remove.';
+          await setup.remove(repository);
+          return 'removed. The pipeline file stays in the repository, and so does everything made by hand.';
+        });
       });
       status.replaceChildren(`This deletes these pipelines with all their runs and policies: ${names.join(', ')}. It cannot be undone. `, confirm, ' ', cancel);
     });
@@ -96,19 +102,27 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
 }
 
 /** Does the next step for one repository, and says what happened. */
-async function setUp(setup: ReviewSetup, { repository, mode }: Row, file: string): Promise<string> {
+async function setUp(setup: ReviewSetup, { repository: loaded, mode, saved }: Row, file: string): Promise<string> {
   const wanted = mode.value as AutoReview;
-  const isMismatch = getStatus(repository, wanted, file) === 'mismatch';
-  if (isMismatch) {
-    await setup.applyMode(repository, wanted).catch((error: unknown) => {
-      throw new Error(`the policy was not changed, so reviews still start as before. ${messageOf(error)}`);
-    });
-  }
-  const status = getStatus(isMismatch ? { ...repository, policies: withoutMismatch(repository, wanted) } : repository, wanted, file);
+  const repository = { ...loaded, policies: await alignPolicies(setup, loaded, saved, wanted, file) };
+  const status = getStatus(repository, wanted, file);
   if (status === 'new' || status === 'outdated') return `merge this pull request, then come back here: ${await setup.proposeFile(repository, file)}`;
+  if (status === 'waiting') return `merge the pull request ${(await setup.updateProposal(repository, file)) ? 'again after its update' : 'first'}, then come back here.`;
   if (status !== 'unfinished') return STATUS_NAMES[status];
   await setup.finish(repository, wanted);
   return 'ready.';
+}
+
+/** Returns the policies as they are after the change. */
+async function alignPolicies(setup: ReviewSetup, repository: RepositorySetup, saved: AutoReview, wanted: AutoReview, file: string): Promise<RepositorySetup['policies']> {
+  try {
+    if (saved === 'off' && wanted !== 'off') return await setup.restore(repository, wanted);
+    if (getStatus(repository, wanted, file) !== 'mismatch') return repository.policies;
+    await setup.applyMode(repository, wanted);
+    return withoutMismatch(repository, wanted);
+  } catch (error) {
+    throw new Error(`the policy was not changed, so reviews still start as before. ${messageOf(error)}`, { cause: error });
+  }
 }
 /** The policies as they are after applying the mode. */
 const withoutMismatch = ({ policies }: RepositorySetup, mode: AutoReview) =>
@@ -123,7 +137,7 @@ function createRow(repository: RepositorySetup, settings: ReviewSettings, linkab
   const links = createLinkPicker({ repository, projectId, linked, linkable, onChange: select });
   mode.addEventListener('change', select); // the policy must follow the new choice
   const link = repository.setupUrl ? [' ', el('a', { href: repository.setupUrl, target: '_blank', rel: 'noopener' }, 'Open pull request')] : [];
-  return { repository, box, mode, links, status: el('span', {}, STATUS_NAMES[getStatus(repository, saved, createReviewFile(settings.pool, linked))], ...link) };
+  return { repository, box, mode, saved, links, status: el('span', {}, STATUS_NAMES[getStatus(repository, saved, createReviewFile(settings.pool, links.value()))], ...link) };
 }
 const toTableRow = ({ repository, box, mode, links, status }: Row) => el('tr', {}, el('td', {}, el('label', {}, box, ` ${repository.name}`)), el('td', {}, mode), el('td', {}, links.element), el('td', {}, status));
 

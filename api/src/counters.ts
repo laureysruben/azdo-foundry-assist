@@ -18,6 +18,7 @@ export interface CounterRow extends CounterKey {
 export interface Counters {
   /** Adds the amounts. Resolves to false, without adding, when `allow` refuses the current counts. */
   add(key: CounterKey, amounts: Counts, allow?: (current: Counts) => boolean): Promise<boolean>;
+  get(key: CounterKey): Promise<Counts>;
   listSince(partitionKey: string): Promise<readonly CounterRow[]>;
 }
 
@@ -50,6 +51,10 @@ export function createCounters(table: CounterTable): Counters {
 
   return {
     add: (key, amounts, allow = () => true) => inTurn(JSON.stringify([key.partitionKey, key.rowKey]), () => add(key, amounts, allow)),
+    async get(key) {
+      await ensureTable();
+      return (await read(table, key))?.counts ?? {};
+    },
     async listSince(partitionKey) {
       await ensureTable();
       const rows: CounterRow[] = [];

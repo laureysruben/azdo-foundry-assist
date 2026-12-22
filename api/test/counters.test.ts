@@ -86,8 +86,8 @@ describe('daily limit', () => {
 describe('usage log', () => {
   const setup = () => {
     let time = new Date('2026-12-22T12:00:00Z');
-    const { table } = fakeTable();
-    const log = createUsageLog({ counters: createCounters(table), prices: { cheap: { input: 1, output: 4 } }, now: () => time });
+    const tables = Array.from({ length: 3 }, () => createCounters(fakeTable().table));
+    const log = createUsageLog({ counters: tables[0]!, months: tables[1]!, places: tables[2]!, prices: { cheap: { input: 1, output: 4 } }, now: () => time });
     return { log, setTime: (t: string) => { time = new Date(t); } };
   };
 
@@ -100,6 +100,30 @@ describe('usage log', () => {
     expect((await log.report()).rows).toEqual([
       { feature: 'summary', deployment: 'cheap', requests: 2, inputTokens: 1_000_000, outputTokens: 500_000, estimatedCost: 3 },
       { feature: 'summary', deployment: 'unpriced', requests: 1, inputTokens: 0, outputTokens: 0, estimatedCost: null },
+    ]);
+  });
+
+  test('counts tokens per calendar month', async () => {
+    const { log, setTime } = setup();
+    expect(await log.getMonthTokens()).toBe(0);
+    await log.record('summary', 'cheap', { inputTokens: 10, outputTokens: 5 });
+    await log.record('review', 'cheap', { inputTokens: 100, outputTokens: 0 });
+    expect(await log.getMonthTokens()).toBe(115);
+    setTime('2027-01-01T00:00:00Z');
+    expect(await log.getMonthTokens()).toBe(0);
+  });
+
+  test('adds up per project and repository, the largest first', async () => {
+    const { log } = setup();
+    const tokens = (inputTokens: number) => ({ inputTokens, outputTokens: 0 });
+    await log.record('summary', 'cheap', tokens(1_000_000), { projectId: 'p' });
+    await log.record('review', 'cheap', tokens(2_000_000), { projectId: 'p', repositoryId: 'r' });
+    await log.record('review', 'cheap', tokens(1_000_000), { projectId: 'p', repositoryId: 'r' });
+    await log.record('gaps', 'unpriced', tokens(1), { projectId: 'p' });
+    await log.record('connection test', 'cheap', null);
+    expect(await log.reportPlaces()).toEqual([
+      { projectId: 'p', repositoryId: 'r', requests: 2, inputTokens: 3_000_000, outputTokens: 0, estimatedCost: 3 },
+      { projectId: 'p', repositoryId: null, requests: 2, inputTokens: 1_000_001, outputTokens: 0, estimatedCost: null },
     ]);
   });
 

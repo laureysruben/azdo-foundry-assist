@@ -11,6 +11,8 @@ const MAX_LOOKUP_ROUNDS = 4;
 const MAX_LOOKUPS_PER_ROUND = 4;
 /** After this time it answers with what it knows, because the connection ends after 230 seconds. */
 const LOOKUP_TIME_MS = 75_000;
+/** A round that started in time must end by then, so that the final answer still has time. */
+const LAST_ROUND_ENDS_MS = 110_000;
 /** Features that answer better when the model can search. The others stay fast. */
 const SEARCHING_FEATURES: readonly WorkItemFeature[] = ['improve', 'children', 'gaps'];
 
@@ -38,7 +40,7 @@ export const createAssistHandler = (dependencies: AssistDependencies) =>
             const settings = await dependencies.getProjectSettings(projectId);
             const context = await loadProductContext({ read, root, projectId, workItemId, settings, log: dependencies.log });
             const mayLookUp = SEARCHING_FEATURES.includes(feature) && settings.lookups.length > 0;
-            const runLookup = mayLookUp ? createProductLookups({ read, root, projectId }) : null;
+            const runLookup = mayLookUp ? createProductLookups({ read, root, projectId, log: dependencies.log }) : null;
             return converse({ ask, feature, workItem, context, settings, runLookup });
           },
         };
@@ -65,7 +67,12 @@ export async function converse({ ask, feature, workItem, context, settings: { lo
 
   while (runLookup && steps.length < MAX_LOOKUP_ROUNDS && now() - startedAt < LOOKUP_TIME_MS) {
     const schema = answerSchemaFor(feature, lookups);
-    const answer = await ask(buildPrompt(feature, workItem, { context, steps, lookups }), schema);
+    const timeLeft = LAST_ROUND_ENDS_MS - (now() - startedAt);
+    const answer = await ask(buildPrompt(feature, workItem, { context, steps, lookups }), schema, timeLeft).catch((error: unknown) => {
+      if (now() - startedAt >= LAST_ROUND_ENDS_MS) return null;
+      throw error;
+    });
+    if (!answer) break;
     const requests = (answer.requests ?? []).slice(0, MAX_LOOKUPS_PER_ROUND);
     if (requests.length === 0) return toReply(feature, answer, shown);
     const results = await Promise.all(requests.map(runLookup));
@@ -79,8 +86,19 @@ function toReply(feature: WorkItemFeature, answer: { readonly usedSources: reado
   const result: unknown = RESULT_SCHEMAS[feature].parse(answer);
   if (feature !== 'improve') return { result, sources: pick(answer.usedSources, shown) };
   // A change that names a source must name a real one. Otherwise the new fact could be made up.
-  const changes = RESULT_SCHEMAS.improve.parse(answer).changes.filter(({ source }) => source === '' || shown.has(source));
-  return { result: { changes }, sources: pick([...answer.usedSources, ...changes.map(({ source }) => source)], shown) };
+  const changes = RESULT_SCHEMAS.improve.parse(answer).changes.flatMap((change) => {
+    const labels = readLabels(change.source, shown);
+    return labels ? [{ ...change, source: labels.join(', ') }] : [];
+  });
+  return { result: { changes }, sources: pick([...answer.usedSources, ...changes.flatMap(({ source }) => readLabels(source, shown) ?? [])], shown) };
+}
+
+/** The labels in a text such as "[#12], profile". Null when one of them was never shown. */
+function readLabels(text: string, shown: ReadonlyMap<string, Source>): readonly string[] | null {
+  if (text.trim() === '') return [];
+  if (shown.has(text)) return [text]; // a path can hold a comma itself
+  const labels = text.split(/[,;]/).map((part) => part.trim().replace(/^\[(.*)\]$/, '$1')).filter(Boolean);
+  return labels.every((label) => shown.has(label)) ? labels : null;
 }
 
 const pick = (labels: readonly string[], shown: ReadonlyMap<string, Source>): readonly Source[] =>

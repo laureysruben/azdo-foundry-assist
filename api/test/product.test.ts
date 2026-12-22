@@ -38,7 +38,7 @@ function fakeAzureDevOps(overrides: Record<string, () => Response> = {}) {
     if (path.endsWith('/items') && url.searchParams.has('scopePath')) return Response.json({ value: [{ path: '/', isFolder: true }, { path: '/Deep/er/Page.md' }, { path: '/Product.md' }, { path: '/image.png' }] });
     if (path.endsWith('/items')) { const content = files[url.searchParams.get('path')!]; return content === undefined ? Response.json({}, { status: 404 }) : Response.json({ content }); }
     if (path.endsWith('/git/repositories')) return Response.json({ value: [{ id: REPOSITORY, name: 'web' }] });
-    if (path.endsWith('/wiki/wikis')) return Response.json({ value: [{ repositoryId: REPOSITORY, mappedPath: '/' }] });
+    if (path.endsWith('/wiki/wikis')) return Response.json({ value: [{ id: 'w', repositoryId: REPOSITORY, mappedPath: '/' }] });
     if (path.endsWith('/pages')) return url.searchParams.get('path') === '/Price rules/Non-EU' ? Response.json({ content: 'Discounts are 10%.' }) : Response.json({}, { status: 404 });
     if (path.includes('/_apis/projects/')) return Response.json({ name: 'Shop' });
     if (path.endsWith('/workitemsearchresults')) return Response.json({ results: body.searchText === 'nothing' ? [] : [{ fields: { 'system.id': '3' } }, { fields: { 'system.id': '5' } }] });
@@ -67,6 +67,11 @@ describe('background of a work item', () => {
     expect(calls.every(({ headers }) => headers.get('authorization') === 'Bearer user-token')).toBe(true);
   });
 
+  test('reads nothing around a work item of another project', async () => {
+    const { read } = fakeAzureDevOps({ '/_apis/projects/': () => Response.json({ name: 'Other' }) });
+    expect((await loadProductContext({ read, root, projectId: PROJECT, workItemId: 1, settings, log: vi.fn() })).related).toEqual([]);
+  });
+
   test('goes on without the parts that cannot be read', async () => {
     const { read } = fakeAzureDevOps({ '/items': () => Response.json({}, { status: 403 }), '/wit/': () => new Response(null, { status: 302 }) });
     const log = vi.fn();
@@ -84,7 +89,7 @@ describe('background of a work item', () => {
 describe('searches', () => {
   const setup = (overrides = {}) => {
     const world = fakeAzureDevOps(overrides);
-    return { ...world, run: createProductLookups({ read: world.read, root, projectId: PROJECT }) };
+    return { ...world, run: createProductLookups({ read: world.read, root, projectId: PROJECT, log: vi.fn() }) };
   };
 
   test('finds work items in this project', async () => {
@@ -112,9 +117,16 @@ describe('searches', () => {
     expect(sources.map(({ label }) => label)).toEqual(['web/src/a.ts']);
   });
 
+  test('skips a file that is gone, and wiki pages that the team excluded', async () => {
+    const results = [{ path: '/gone.ts' }, { path: '/src/a.ts' }].map((hit) => ({ ...hit, repository: { id: REPOSITORY, name: 'web' } }));
+    const { run } = setup({ '/codesearchresults': () => Response.json({ results }), '/wikisearchresults': () => Response.json({ results: [{ path: '/docs/private/Plan.md', wiki: { id: 'w', name: 'Shop.wiki' } }, { path: '/docs/Price-rules/Non%2DEU.md', wiki: { id: 'w', name: 'Shop.wiki' } }] }), '/wiki/wikis': () => Response.json({ value: [{ id: 'w', repositoryId: REPOSITORY, mappedPath: '/docs' }] }) });
+    expect((await run({ tool: 'code', query: 'x' })).sources.map(({ label }) => label)).toEqual(['web/src/a.ts']);
+    expect((await run({ tool: 'wiki', query: 'x' })).sources.map(({ label }) => label)).toEqual(['wiki:/Price rules/Non-EU']);
+  });
+
   test('shows no code when the exclusions cannot be read', async () => {
     const { run } = setup({ '/items': () => Response.json({}, { status: 500 }) });
-    expect(await run({ tool: 'code', query: 'x' })).toEqual({ text: 'This search is not available.', sources: [] });
+    expect(await run({ tool: 'code', query: 'x' })).toEqual({ text: 'Nothing found.', sources: [] });
     expect((await run({ tool: 'code', query: ' ' })).sources).toEqual([]);
   });
 });
@@ -149,20 +161,32 @@ describe('the conversation', () => {
     expect(ask.mock.calls.at(-1)![0].format!.schema.properties.requests).toBeUndefined();
   });
 
+  test('stops searching when a round takes too long, but not for other problems', async () => {
+    let time = 0;
+    const answers = [async () => { time = 120_000; throw new Error('aborted'); }, async () => gaps({ requests: [] })];
+    const ask = vi.fn(async () => answers.shift()!());
+    const run = () => converse({ ...options, settings: { lookups: ['wiki'] }, now: () => time, ask: ask as unknown as AskFor });
+    expect((await run()).result).toMatchObject({ openQuestions: ['Q'] });
+    answers.push(async () => { throw new Error('refused'); });
+    await expect(run()).rejects.toThrow('refused');
+  });
+
   test('drops an improvement with a source that does not exist', async () => {
     const change = (text: string, from: string) => ({ field: 'title', text, reason: 'r', source: from });
-    const ask = model([{ changes: [change('a', ''), change('b', 'profile'), change('c', '#404')], usedSources: [] }]);
+    const ask = model([{ changes: [change('a', ''), change('b', '[profile], profile'), change('c', '#404')], usedSources: [] }]);
     const reply = await converse({ ...options, feature: 'improve', settings: { lookups: [] }, runLookup: null, ask: ask as unknown as AskFor });
-    expect(reply).toMatchObject({ result: { changes: [{ text: 'a' }, { text: 'b' }] }, sources: [source('profile')] });
+    expect(reply).toMatchObject({ result: { changes: [{ text: 'a' }, { text: 'b', source: 'profile, profile' }] }, sources: [source('profile')] });
   });
 });
 
 test('drafts a profile from README files, the wiki and work items', async () => {
   const { readAs } = fakeAzureDevOps();
   const askModel = vi.fn(async (_prompt: { input: string }) => ({ text: '{"markdown":"# Shop"}', truncated: false, usage: null }));
+  const isProjectAdmin = vi.fn(async () => true);
+  const recordUsage = vi.fn(async () => undefined);
   const handler = createProfileDraftHandler({
-    readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage: async () => undefined, log: vi.fn(), modelFor: () => askModel,
-    verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), authorize: async () => ({ ok: true, deployment: 'm', dailyLimit: 5 }),
+    isProjectAdmin, getMonthTokens: async () => 0,    readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage, log: vi.fn(), modelFor: () => askModel,
+    verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), authorize: async () => ({ ok: true, deployment: 'm', dailyLimit: 5, monthlyTokens: 1_000 }),
   });
   const send = (body: unknown) => handler(new Request('http://x', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));
   expect((await send({ projectId: PROJECT })).jsonBody).toMatchObject({ markdown: '# Shop' });
@@ -171,4 +195,7 @@ test('drafts a profile from README files, the wiki and work items', async () => 
   expect(material.wiki.map(({ path }: { path: string }) => path)).toEqual(['/Product.md', '/Deep/er/Page.md']);
   expect(material.workItems).toEqual([{ type: 'Story', title: 'Parent', description: 'About Parent' }]);
   expect((await send({ projectId: 'x' })).status).toBe(400);
+  isProjectAdmin.mockResolvedValue(false);
+  expect((await send({ projectId: PROJECT })).status).toBe(403);
+  expect(askModel).toHaveBeenCalledTimes(1);
 });

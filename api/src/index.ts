@@ -24,6 +24,7 @@ import { createUsageLog } from './usage';
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 const LIMIT_TABLE = 'assistusage';
 const USAGE_TABLE = 'assistmetrics';
+const PLACE_TABLE = 'assistplaces';
 const OUTCOME_TABLE = 'assistoutcomes';
 const SETTINGS_TABLE = 'assistsettings';
 
@@ -38,7 +39,7 @@ const client = new OpenAI({
 });
 const connectTo = (name: string) => new TableClient(`https://${config.storageAccountName}.table.core.windows.net`, name, credential);
 const tableFor = (name: string) => createCounters(connectTo(name));
-const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), prices: config.modelPrices });
+const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), months: tableFor(LIMIT_TABLE), places: tableFor(PLACE_TABLE), prices: config.modelPrices });
 
 const outcomes = tableFor(OUTCOME_TABLE);
 const modelFor = (deployment: string) => createModel({ client, deployment });
@@ -68,6 +69,7 @@ const modelDependencies = (context: InvocationContext) => ({
   authorize: policy.authorize,
   modelFor,
   recordUsage: usageLog.record,
+  getMonthTokens: usageLog.getMonthTokens,
   log: logTo(context),
 });
 
@@ -88,7 +90,7 @@ app.http('profile-draft', {
   route: 'profile/draft',
   methods: ['POST'],
   authLevel: 'anonymous',
-  handler: (request, context) => createProfileDraftHandler(productDependencies(context))(request),
+  handler: (request, context) => createProfileDraftHandler({ ...productDependencies(context), isProjectAdmin: directory.isProjectAdmin })(request),
 });
 
 // Pipelines share one identity per project, so reviews have their own limit.
@@ -116,6 +118,7 @@ app.http('status', {
       policy,
       modelFor,
       recordUsage: usageLog.record,
+  getMonthTokens: usageLog.getMonthTokens,
       log: logTo(context),
     })(request),
 });
@@ -123,7 +126,7 @@ app.http('status', {
 app.http('usage', {
   methods: ['GET'],
   authLevel: 'anonymous',
-  handler: (request, context) => createUsageHandler({ ...common, usageLog, getOutcomes: () => reportOutcomes(outcomes), log: logTo(context) })(request),
+  handler: (request, context) => createUsageHandler({ ...common, usageLog, policy, isOrganizationAdmin: directory.isOrganizationAdmin, getOutcomes: () => reportOutcomes(outcomes), log: logTo(context) })(request),
 });
 
 app.http('feedback', {
