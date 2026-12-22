@@ -41,11 +41,11 @@ Goal: a button on a work item sends its title and description to the Function an
 streams back a summary from Foundry.
 
 ### Needed first (manual)
-- [ ] Azure DevOps test project, with permission to install extensions
-- [ ] Marketplace publisher (a private extension still needs one)
-- [ ] Foundry resource with one model deployment; note its name and region
-- [ ] Azure subscription access to create a Function App and assign roles
-- [ ] Command-line tools: `az`, `tfx-cli`, Azure Functions Core Tools
+- [x] Azure DevOps test project, with permission to install extensions
+- [x] Marketplace publisher (a private extension still needs one)
+- [x] Foundry resource with one model deployment; note its name and region
+- [x] Azure subscription access to create a Function App and assign roles
+- [x] Command-line tools: `az`, `tfx-cli`, Azure Functions Core Tools
 
 ### Build
 - [x] npm workspaces: `extension/`, `api/`, `shared/` (request and response schemas), `infra/`
@@ -53,8 +53,8 @@ streams back a summary from Foundry.
 - [x] API: `POST /api/summarize` with schema validation and an input size limit
 - [x] Token check, with unit tests for valid, invalid, anonymous and wrong-organization callers
 - [x] Foundry client: Responses API, falling back to Chat Completions if unsupported
-- [ ] Bicep: written, not yet compiled or deployed
-- [ ] Publish privately and share only with our organization
+- [x] Bicep: Function App, managed identity, role assignment on Foundry, allowed origins
+- [x] Publish privately and share only with our organization
 
 ### Questions the spike must answer
 1. Can the Function verify an extension user's token and organization reliably?
@@ -63,10 +63,25 @@ streams back a summary from Foundry.
 4. Does managed identity work with our chosen model, without any API key?
 5. What do tokens, cost and response time look like for a typical work item?
 
-### Findings so far
-- Question 1: with an invalid token, an organization with public projects answers 200 with an
-  anonymous identity, so the backend checks the identity and not only the status. Still to test
-  live: a real member's token, and a real user from another organization.
+### Findings (first live run, 2026-12-22)
+
+The full chain works: the panel in a work item shows a summary from our own Foundry model.
+
+1. **Caller check: works for members.** The backend accepts a member through the Azure CLI and
+   through the extension, and answers 401 without a token. With an invalid token, an organization
+   with public projects answers 200 with an anonymous identity, so the backend checks the identity
+   and not only the status. Still to test live: a real user from another organization.
+2. **CORS: works** with `https://<publisher>.gallerycdn.vsassets.io` as the only allowed origin.
+3. **Streaming: not confirmed.** The answer appears all at once. With 44 tokens that may just be
+   too short to notice, or something between Foundry and the browser holds the text back. Measure
+   before building features with longer answers.
+4. **Managed identity: works** with `gpt-4.1-mini`, without an API key.
+5. **Usage:** a short work item took 151 input and 44 output tokens. It took about 3 seconds.
+
+Also learned:
+- On networks that inspect TLS traffic, the Azure CLI may fail to download Bicep. Installing Bicep
+  with `winget` and setting `bicep.use_binary_from_path=true` avoids that.
+- A new Marketplace upload cannot be installed until its verification finishes.
 - The panel uses plain TypeScript for now. `azure-devops-ui` requires React 16, so decide on
   React and a component library when phase 2 needs real UI.
 
