@@ -10,7 +10,7 @@ async function run(): Promise<void> {
   const { token } = await new AzureCliCredential().getToken(AZURE_DEVOPS_SCOPE);
   const { pullRequests, useful, notUseful, closed, open } = await countOutcomes(`https://dev.azure.com/${organization}/${project}/_apis/git/repositories/${repository}`, token);
   console.log(`Review comments in the last ${pullRequests} completed pull requests:`);
-  console.table({ 'Useful (fixed)': useful, "Not useful (won't fix, by design)": notUseful, 'Closed without a reason': closed, 'Never resolved': open });
+  console.table({ 'Useful (Resolved)': useful, "Not useful (Won't fix)": notUseful, 'Closed': closed, 'Never resolved': open });
 }
 
 run().catch((error: unknown) => {

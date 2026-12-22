@@ -33,8 +33,13 @@ test.each([['cut off', answers({}, true)], ['not JSON', answers('Sorry')], ['a f
 test('counts how people resolved our comments, and nobody else\'s', async () => {
   const thread = (status: string, key?: string) => ({ status, properties: key ? { 'FoundryAssist.Key': { $value: key } } : null });
   const fetchFn: typeof fetch = async (url) => Response.json(String(url).includes('/threads')
-    ? { value: [thread('fixed', 'a'), thread('wontFix', 'b'), thread('byDesign', 'c'), thread('closed', 'd'), thread('active', 'e'), thread('fixed'), thread('closed', 'summary')] }
+    ? { value: [thread('fixed', 'a'), thread('wontFix', 'b'), thread('byDesign', 'c'), thread('closed', 'd'), thread('active', 'e'), thread('fixed'), thread('closed', 'summary'), { ...thread('active', 'f'), isDeleted: true }, { ...thread('active', 'g'), comments: [{ isDeleted: true }] }] }
     : { value: [{ pullRequestId: 1 }] });
   expect(await countOutcomes('https://dev.azure.com/o/p/_apis/git/repositories/r', 't', fetchFn)).toEqual({ pullRequests: 1, useful: 1, notUseful: 2, closed: 1, open: 1 });
   await expect(countOutcomes('https://x', 't', async () => new Response(null, { status: 302 }))).rejects.toThrow(/302/);
+});
+
+test('a fact that only the reason mentions still counts as lost', async () => {
+  const change = { field: 'reproSteps', text: 'Upload a large file', reason: 'Mentions 25 MB and error 413' };
+  expect((await runCase(example('improve'), answers({ changes: [change] }))).problems).toEqual(['Does not mention: 25 ?MB', 'Does not mention: 413']);
 });

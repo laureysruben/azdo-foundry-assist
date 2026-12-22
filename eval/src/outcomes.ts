@@ -6,14 +6,21 @@ const PULL_REQUESTS = 50;
 
 const pullRequestsSchema = z.object({ value: z.array(z.object({ pullRequestId: z.number() })) });
 const threadsSchema = z.object({
-  value: z.array(z.object({ status: z.string().nullish(), properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish() })),
+  value: z.array(
+    z.object({
+      status: z.string().nullish(),
+      isDeleted: z.boolean().nullish(),
+      comments: z.array(z.object({ isDeleted: z.boolean().nullish() })).nullish(),
+      properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
+    }),
+  ),
 });
 
 export interface CommentOutcomes {
   readonly pullRequests: number;
-  /** Resolved as "Fixed". */
+  /** "Resolved" on screen, "fixed" in the API. */
   readonly useful: number;
-  /** Resolved as "Won't fix" or "By design". */
+  /** "Won't fix" on screen. The API also knows "byDesign". */
   readonly notUseful: number;
   /** Closed without saying why. */
   readonly closed: number;
@@ -35,7 +42,8 @@ export async function countOutcomes(repositoryUrl: string, token: string, fetchF
   const statuses: string[] = [];
   for (const { pullRequestId } of value) {
     const threads = await get(`pullRequests/${pullRequestId}/threads`, threadsSchema);
-    const own = threads.value.filter(({ properties }) => {
+    const own = threads.value.filter(({ isDeleted, comments, properties }) => {
+      if (isDeleted || comments?.[0]?.isDeleted) return false;
       const key = properties?.[COMMENT_PROPERTY]?.$value;
       return typeof key === 'string' && key !== SUMMARY_KEY;
     });

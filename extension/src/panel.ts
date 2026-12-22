@@ -1,4 +1,4 @@
-import type { AssistReply, Usage, WorkItemFeature } from '@assist/shared';
+import type { AssistReply, Feedback, Usage, WorkItemFeature } from '@assist/shared';
 import { el, messageOf } from './dom';
 import { VIEWS, type Actions } from './views';
 import type { OpenWorkItem } from './workItem';
@@ -36,9 +36,14 @@ export function createPanel(root: HTMLElement, { readItem, ask, actions }: Panel
     try {
       const item = await readItem();
       const { result, usage } = await ask(feature, item, signal);
-      const view = await VIEWS[feature](result, item, lockedActions);
+      // Suggestions only count as shown once they are on screen.
+      const waiting: Feedback[] = [];
+      let track: Actions['track'] = (feedback) => { waiting.push(feedback); };
+      const view = await VIEWS[feature](result, item, { ...lockedActions, track: (feedback) => track(feedback) });
       if (signal.aborted) return;
       output.replaceChildren(...view);
+      track = actions.track;
+      waiting.forEach((feedback) => actions.track(feedback));
       status.textContent = describeUsage(usage);
     } catch (error) {
       if (!signal.aborted) status.textContent = messageOf(error);

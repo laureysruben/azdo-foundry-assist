@@ -227,7 +227,7 @@ Add your own cases as JSON files in `eval/cases`, in the format of `eval/example
 folder, so real work items stay on your computer. Add `-- --verbose` to see the answers.
 
 The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve
-useful ones as **Fixed** and others as **Won't fix**, then count them with:
+useful ones as **Resolved** and others as **Won't fix**, then count them with:
 
 ```bash
 npm run review-stats -w eval -- <organization> <project> <repository>

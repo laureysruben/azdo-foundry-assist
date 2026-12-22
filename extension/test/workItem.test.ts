@@ -90,6 +90,12 @@ test('keeps text in angle brackets and indentation in Markdown fields', async ()
   expect(values[CRITERIA]).toBe(`${markdown}\n\n- Use \`<id>\`, not &lt;b&gt;`);
 });
 
+test.each(['\\`<img src=//x>\\`', 'see ```\n\n<img src=//x>\n\n```', '``<img src=//x>`', '<img src=//x>'])('escapes HTML that only looks like code: %j', async (text) => {
+  const { form, values } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: 'Old' });
+  await changeFields(form, await readWorkItem(form), [{ field: 'description', text }]);
+  expect(values[DESCRIPTION]).not.toContain('<img');
+});
+
 test.each([
   ['<img src=x>', true], ['<div><a href=x>l</a></div>', true], ['<ol><li>Open</li></ol>', true], ['<div><b>x</b></div>', true], ['<div><span style="color:red">x</span></div>', true],
   ['<ul><li>a<ul><li>b</li></ul></li></ul>', true], ['![shot](x)', true], ['```\ncode\n```', true], ['| a | b |', true], ['# Head', true], ['1. one', true], ['- a\n  - b', true],

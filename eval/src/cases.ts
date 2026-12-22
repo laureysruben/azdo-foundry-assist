@@ -48,7 +48,8 @@ export async function runCase(testCase: EvaluationCase, ask: AskModel): Promise<
 }
 
 function check(answer: unknown, expected: z.infer<typeof expectSchema>): string[] {
-  const text = JSON.stringify(answer);
+  // Without the reasons for a change: a fact that is only mentioned there is still lost from the work item.
+  const text = JSON.stringify(answer, (key, value: unknown) => (key === 'reason' ? undefined : value));
   const matches = (pattern: string) => new RegExp(pattern, 'i').test(text);
   const items = countItems(answer);
   const comments = reviewResultSchema.safeParse(answer).data?.comments ?? [];

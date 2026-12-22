@@ -118,13 +118,16 @@ function section(heading: string, lines: readonly string[]): HTMLElement[] {
 type Track = (counts: Omit<Feedback, 'feature'>) => void;
 const trackerFor = (feature: WorkItemFeature, actions: Actions): Track => (counts) => actions.track({ feature, ...counts });
 
-/** Counts all rows as shown. The returned function counts used rows, and whether the user edited them first. */
-function countSuggestions<T>(rows: readonly Row<T>[], track: Track): (used: readonly Row<T>[]) => void {
+/**
+ * Counts all rows as shown. Call the returned function just before using rows, as they stay editable
+ * meanwhile, and call its result once that worked.
+ */
+function countSuggestions<T>(rows: readonly Row<T>[], track: Track): (used: readonly Row<T>[]) => () => void {
   const originals = new Map(rows.map((row) => [row, JSON.stringify(row.value())]));
   track({ shown: rows.length });
   return (used) => {
     const edited = used.filter((row) => JSON.stringify(row.value()) !== originals.get(row)).length;
-    track({ accepted: used.length - edited, edited });
+    return () => track({ accepted: used.length - edited, edited });
   };
 }
 
@@ -132,8 +135,9 @@ function countSuggestions<T>(rows: readonly Row<T>[], track: Track): (used: read
 function applyOnce<T>(rows: readonly Row<T>[], label: string, track: Track, apply: (values: readonly T[]) => Promise<void>): HTMLElement[] {
   const countUsed = countSuggestions(rows, track);
   return withButton(rows, label, async (selected) => {
+    const count = countUsed(selected);
     await apply(selected.map((row) => row.value()));
-    countUsed(selected);
+    count();
     rows.forEach((row) => { row.checkbox.disabled = true; });
     return IN_FORM;
   });
@@ -144,8 +148,9 @@ function createEach<T>(rows: readonly Row<T>[], label: string, track: Track, cre
   const countUsed = countSuggestions(rows, track);
   return withButton(rows, label, async (selected) => {
     for (const row of selected) {
+      const count = countUsed([row]);
       const { id, url } = await create(row.value());
-      countUsed([row]);
+      count();
       row.checkbox.disabled = true;
       row.note.replaceChildren(' Created ', el('a', { href: url, target: '_blank', rel: 'noopener' }, `#${id}`));
     }

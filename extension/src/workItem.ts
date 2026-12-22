@@ -17,6 +17,8 @@ const ITERATION = 'System.IterationPath';
 // Fields hold HTML or Markdown. Only tags that the HTML editor writes count, because Markdown can hold text like List<String>.
 const EDITOR_TAG = /<\/?(div|p|br|span|ul|ol|li|b|strong|i|em|u|s|h[1-6]|table|tbody|tr|td|img|a|pre|code|blockquote|font)(\s[^<>]*)?\/?>/i;
 const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
+// Stricter, for text that stays unescaped: only what Markdown surely shows as code.
+const CERTAIN_CODE = /^```[^`\n]*\n[\s\S]*?\n```$|(?<![\\`])`[^`\n]+`(?!`)/gm;
 // Anything beyond plain paragraphs and simple lists is lost when a field is replaced.
 const RICH_HTML = /<(?!\/?(div|p|br|span|ul|li)\b)[a-z]|<[^>]+\bstyle=[^>]*(color|background|font-weight|font-style|text-decoration)|<li\b[^>]*>(?:(?!<\/li>)[\s\S])*<ul\b/i;
 const RICH_MARKDOWN = /`|\*\*|__|!\[|\]\(|<[a-z]|^\s*(\||#|>|\d+[.)]\s)|^( {4}|\t| +[-*] )/im;
@@ -100,8 +102,8 @@ const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToTex
 
 /** Code spans show their text literally, so escaping there would become visible. */
 function escapeMarkdown(text: string): string {
-  const codes = text.match(MARKDOWN_CODE) ?? [];
-  return text.split(MARKDOWN_CODE).map((part, index) => escapeHtml(part) + (codes[index] ?? '')).join('');
+  const codes = text.match(CERTAIN_CODE) ?? [];
+  return text.split(CERTAIN_CODE).map((part, index) => escapeHtml(part) + (codes[index] ?? '')).join('');
 }
 
 function format(item: OpenWorkItem, field: TextField, text: string): string {

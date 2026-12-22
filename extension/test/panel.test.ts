@@ -77,6 +77,26 @@ test('a retry after a failure never creates the same item twice', async () => {
   expect(acts.createChild.mock.calls.map(([, type, c]) => [type, c.title])).toEqual([['Bug', 'A'], ['Bug', 'B'], ['Bug', 'B']]);
 });
 
+test('does not count suggestions that nobody saw, or typing during creation as an edit', async () => {
+  const items = [{ title: 'A', description: '', acceptanceCriteria: [] }];
+  const unseen = actions();
+  let types = () => {};
+  unseen.getChildTypes.mockImplementationOnce(() => new Promise((resolve) => { types = () => resolve({ names: ['Task'], suggested: 'Task' }); }));
+  const panel = createPanel(root, { readItem: async () => item, ask: async () => ({ result: { items }, usage: null }) as never, actions: unseen });
+  button('Child items').click();
+  await vi.waitFor(() => expect(unseen.getChildTypes).toHaveBeenCalled());
+  panel.reset();
+  types();
+  await new Promise((r) => setTimeout(r, 5));
+  expect(unseen.track).not.toHaveBeenCalled();
+
+  const acts = actions();
+  acts.createChild.mockImplementationOnce(async () => { root.querySelector<HTMLInputElement>('input[type=text]')!.value = 'typed later'; return { id: 1, url: 'https://x/1' }; });
+  await open<'children'>('Child items', { items }, acts);
+  button('Create selected').click();
+  await vi.waitFor(() => expect(acts.track).toHaveBeenLastCalledWith({ feature: 'children', accepted: 1, edited: 0 }));
+});
+
 test('blocks new requests while items are being created', async () => {
   const acts = actions();
   let finish = () => {};
