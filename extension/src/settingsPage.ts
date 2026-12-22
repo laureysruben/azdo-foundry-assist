@@ -1,13 +1,16 @@
 import type { Outcome, StatusResponse, UsageResponse } from '@assist/shared';
 import type { AdminClient } from './adminClient';
+import type { DirectoryClient } from './directoryClient';
 import { el, messageOf, table } from './dom';
+import { showOrganizationSettings } from './organizationSettings';
 
 const COST_DIGITS = 4;
 
-export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient): Promise<void> {
+export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient, directory: DirectoryClient): Promise<void> {
   const testButton = el('button', { type: 'button' }, 'Test connection');
   const testStatus = el('p', { role: 'status' });
   const testResult = el('div');
+  const settings = el('div');
   const usage = el('div', {}, el('p', {}, 'Loading…'));
 
   testButton.addEventListener('click', async () => {
@@ -31,19 +34,23 @@ export async function showSettingsPage(root: HTMLElement, backendUrl: string, cl
     el('h1', {}, 'Foundry Assist'),
     el('h2', {}, 'Connection'),
     el('p', {}, `Backend: ${backendUrl}`),
-    el('p', {}, 'The backend address is part of the extension, and models are set in the Function App. A test counts as one request.'),
+    el('p', {}, 'The backend address is part of the extension. A test counts as one request.'),
     testButton,
     testStatus,
     testResult,
+    settings,
     el('h2', {}, 'Usage'),
     usage,
   );
 
-  try {
-    usage.replaceChildren(...describeUsage(await client.getUsage()));
-  } catch (error) {
-    usage.replaceChildren(el('p', {}, messageOf(error)));
-  }
+  const showUsage = async () => {
+    try {
+      usage.replaceChildren(...describeUsage(await client.getUsage()));
+    } catch (error) {
+      usage.replaceChildren(el('p', {}, messageOf(error)));
+    }
+  };
+  await Promise.all([showOrganizationSettings(settings, client, directory), showUsage()]);
 }
 
 function describeStatus({ organization, models }: StatusResponse): HTMLElement {

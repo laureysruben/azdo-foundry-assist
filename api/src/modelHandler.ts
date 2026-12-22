@@ -2,7 +2,8 @@ import type { Feature, Usage } from '@assist/shared';
 import type { z } from 'zod';
 import type { UseDailyLimit } from './dailyLimit';
 import type { AskModel, ModelReply, Prompt } from './foundry';
-import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
+import { describeError, failure, forMembers, parseJson, success, type Log, type VerifyCaller } from './http';
+import type { Authorize, Decision } from './policy';
 import { recordSafely } from './usage';
 
 const MODEL_TIMEOUT_MS = 120_000;
@@ -10,13 +11,16 @@ const MODEL_TIMEOUT_MS = 120_000;
 export interface ModelDependencies {
   readonly verifyCaller: VerifyCaller;
   readonly useDailyLimit: UseDailyLimit;
-  readonly modelFor: (feature: Feature) => AskModel;
-  readonly recordUsage: (feature: Feature, usage: Usage | null) => Promise<void>;
+  /** Decides whether this caller may use the feature in the project, and with which model and limit. */
+  readonly authorize: Authorize;
+  readonly modelFor: (deployment: string) => AskModel;
+  readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null) => Promise<void>;
   readonly log: Log;
 }
 
 interface Job {
   readonly feature: Feature;
+  readonly projectId: string;
   readonly prompt: Prompt;
   readonly resultSchema: z.ZodType;
 }
@@ -30,34 +34,49 @@ interface ModelEndpoint {
 
 /** Logs who, which feature, how long and how many tokens. Never logs input text or model output. */
 export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelDependencies) {
-  const { verifyCaller, useDailyLimit, modelFor, recordUsage, log } = dependencies;
-  return forMembers(verifyCaller, async (request, userId) => {
+  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, log } = dependencies;
+  return forMembers(verifyCaller, async (request, caller) => {
+    const { userId } = caller;
     if (Number(request.headers.get('content-length')) > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
     const body = await request.text();
     if (body.length > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
     const job = endpoint.prepare(parseJson(body));
     if (!job) return failure(400, endpoint.invalid);
-    const { feature, prompt, resultSchema } = job;
+    const { feature, projectId, prompt, resultSchema } = job;
+
+    let decision: Decision;
+    try {
+      decision = await authorize(caller, feature, projectId);
+    } catch (error) {
+      log('error', 'Access check failed', { userId, feature, ...describeError(error) });
+      return failure(503, 'Your access could not be checked. Try again shortly.');
+    }
+    if (!decision.ok) {
+      // The first part of the descriptor says what kind of account it is, for example a pipeline.
+      log('info', 'Request refused', { userId, feature, projectId, reason: decision.reason, accountType: caller.descriptor.split(';')[0] });
+      return failure(403, 'This feature is turned off here or not available to you.');
+    }
+    const { deployment, dailyLimit } = decision;
 
     try {
-      if (!(await useDailyLimit(userId))) return failure(429, 'You reached the daily limit.');
+      if (!(await useDailyLimit(userId, dailyLimit))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
       log('error', 'Daily limit check failed', { userId, ...describeError(error) });
       return failure(503, 'The daily limit could not be checked. Try again shortly.');
     }
 
     const startedAt = Date.now();
-    const details = () => ({ userId, feature, durationMs: Date.now() - startedAt });
+    const details = () => ({ userId, feature, deployment, durationMs: Date.now() - startedAt });
     let reply: ModelReply;
     try {
-      reply = await modelFor(feature)(prompt, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      reply = await modelFor(deployment)(prompt, AbortSignal.timeout(MODEL_TIMEOUT_MS));
     } catch (error) {
       log('error', 'Model request failed', { ...details(), ...describeError(error) });
-      await recordSafely(() => recordUsage(feature, null), log);
+      await recordSafely(() => recordUsage(feature, deployment, null), log);
       return failure(502, 'The AI service could not answer. Try again shortly.');
     }
 
-    await recordSafely(() => recordUsage(feature, reply.usage), log);
+    await recordSafely(() => recordUsage(feature, deployment, reply.usage), log);
     const result = resultSchema.safeParse(parseJson(reply.text));
     if (reply.truncated || !result.success) {
       log('error', 'Model answer was unusable', { ...details(), truncated: reply.truncated, ...reply.usage });
@@ -66,12 +85,4 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     log('info', 'Request completed', { ...details(), ...reply.usage });
     return success({ result: result.data, usage: reply.usage });
   });
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }

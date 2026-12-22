@@ -1,28 +1,24 @@
-import type { AssistReply, Feedback, Usage, WorkItemFeature } from '@assist/shared';
+import { WORK_ITEM_FEATURES, type AssistReply, type Feature, type Feedback, type Usage, type WorkItemFeature } from '@assist/shared';
 import { el, messageOf } from './dom';
+import { FEATURE_NAMES } from './featureNames';
 import { VIEWS, type Actions } from './views';
 import type { OpenWorkItem } from './workItem';
 
-const BUTTONS: Readonly<Record<WorkItemFeature, string>> = {
-  summary: 'Summarize',
-  improve: 'Improve',
-  criteria: 'Acceptance criteria',
-  children: 'Child items',
-  tests: 'Test cases',
-  gaps: 'Find gaps',
-};
-
 interface PanelOptions {
+  /** The features this person can use for the open work item. */
+  readonly getFeatures: () => Promise<readonly Feature[]>;
   readonly readItem: () => Promise<OpenWorkItem>;
   readonly ask: <F extends WorkItemFeature>(feature: F, item: OpenWorkItem, signal: AbortSignal) => Promise<AssistReply<F>>;
   readonly actions: Actions;
 }
 export interface Panel {
+  /** Prepares the panel for the work item that just opened. */
+  load(): Promise<void>;
   /** Clears the panel and drops a running request, for when another work item opens. */
   reset(): void;
 }
 
-export function createPanel(root: HTMLElement, { readItem, ask, actions }: PanelOptions): Panel {
+export function createPanel(root: HTMLElement, { getFeatures, readItem, ask, actions }: PanelOptions): Panel {
   const status = el('p', { role: 'status' });
   const output = el('div', { className: 'output' });
   let current: AbortController | null = null;
@@ -52,8 +48,8 @@ export function createPanel(root: HTMLElement, { readItem, ask, actions }: Panel
     }
   };
 
-  const buttons = (Object.keys(BUTTONS) as WorkItemFeature[]).map((feature) => {
-    const button = el('button', { type: 'button' }, BUTTONS[feature]);
+  const buttons = WORK_ITEM_FEATURES.map((feature) => {
+    const button = el('button', { type: 'button' }, FEATURE_NAMES[feature]);
     button.addEventListener('click', () => void run(feature));
     return button;
   });
@@ -74,16 +70,29 @@ export function createPanel(root: HTMLElement, { readItem, ask, actions }: Panel
     createChild: locked(actions.createChild),
     createTestCase: locked(actions.createTestCase),
   };
-  root.replaceChildren(el('div', { className: 'toolbar' }, ...buttons), status, output);
+  const toolbar = el('div', { className: 'toolbar' }, ...buttons);
+  root.replaceChildren(toolbar, status, output);
 
-  return {
-    reset() {
-      current?.abort();
-      output.replaceChildren();
-      status.textContent = '';
-      setBusy(false);
-    },
+  let opened = 0;
+  const reset = () => {
+    opened += 1;
+    current?.abort();
+    output.replaceChildren();
+    status.textContent = '';
+    setBusy(false);
   };
+  const load = async () => {
+    reset();
+    const mine = opened;
+    toolbar.hidden = true;
+    // When the answer does not come, show every button: the backend checks each request, and says what is wrong.
+    const features = await getFeatures().catch(() => WORK_ITEM_FEATURES);
+    if (mine !== opened) return;
+    buttons.forEach((button, index) => { button.hidden = !features.includes(WORK_ITEM_FEATURES[index]!); });
+    toolbar.hidden = false;
+    if (buttons.every((button) => button.hidden)) status.textContent = 'The assistant is turned off here or not available to you.';
+  };
+  return { load, reset };
 }
 
 function describeUsage(usage: Usage | null): string {

@@ -218,8 +218,9 @@ test('reads the job token, and only runs for pull requests in Azure Repos', () =
 
 test('the backend client explains refusals', async () => {
   const request = { title: 't', description: '', instructions: '', files: [], known: [] };
-  const ask = (response: Response) => createReviewClient('https://api.test', 'tok', async () => response)(request);
+  const ask = (response: Response) => createReviewClient('https://api.test', environment, async () => response)(request);
   await expect(ask(new Response('{}', { status: 429 }))).rejects.toThrow(/limit/);
+  await expect(ask(new Response('{}', { status: 403 }))).rejects.toThrow(/turned off/);
   await expect(ask(new Response('{}', { status: 500 }))).rejects.toThrow(/500/);
   expect(await ask(Response.json({ result: { summary: 's', comments: [] }, usage: null }))).toEqual({ summary: 's', comments: [] });
 });

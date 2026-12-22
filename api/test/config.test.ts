@@ -21,6 +21,10 @@ test('lets one feature use another model', () => {
   expect(loadConfig({ ...valid, FOUNDRY_DEPLOYMENT_SUMMARY: '' }).deploymentFor('summary')).toBe('my-model');
 });
 
+test('lists the models an administrator can choose from', () => {
+  expect(loadConfig({ ...valid, FOUNDRY_DEPLOYMENT_REVIEW: 'big', FOUNDRY_DEPLOYMENTS: ' small, my-model,, ' }).deployments).toEqual(['my-model', 'big', 'small']);
+});
+
 test('reads model prices', () => {
   expect(loadConfig({ ...valid, MODEL_PRICES: '' }).modelPrices).toEqual({});
   expect(loadConfig({ ...valid, MODEL_PRICES: '{"m":{"input":1,"output":2}}' }).modelPrices).toEqual({ m: { input: 1, output: 2 } });

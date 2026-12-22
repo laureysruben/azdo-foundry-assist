@@ -1,7 +1,8 @@
-import { FEATURES, type Feature, type Outcome, type StatusResponse, type UsageResponse } from '@assist/shared';
+import { FEATURES, type Outcome, type StatusResponse, type UsageResponse } from '@assist/shared';
 import type { UseDailyLimit } from './dailyLimit';
 import type { AskModel } from './foundry';
 import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
+import type { Policy } from './policy';
 import { recordSafely, type UsageLog } from './usage';
 
 const CHECK_TIMEOUT_MS = 30_000;
@@ -12,7 +13,7 @@ interface StatusDependencies {
   readonly verifyCaller: VerifyCaller;
   readonly useDailyLimit: UseDailyLimit;
   readonly organization: string;
-  readonly deploymentFor: (feature: Feature) => string;
+  readonly policy: Pick<Policy, 'getDefaults'>;
   readonly modelFor: (deployment: string) => AskModel;
   readonly recordUsage: UsageLog['record'];
   readonly log: Log;
@@ -20,7 +21,7 @@ interface StatusDependencies {
 
 /** Sends one tiny request to every model in use. It counts as one request for the daily limit. */
 export function createStatusHandler(dependencies: StatusDependencies) {
-  const { verifyCaller, useDailyLimit, organization, deploymentFor, modelFor, recordUsage, log } = dependencies;
+  const { verifyCaller, useDailyLimit, organization, policy, modelFor, recordUsage, log } = dependencies;
 
   const isWorking = async (deployment: string): Promise<boolean> => {
     try {
@@ -34,13 +35,16 @@ export function createStatusHandler(dependencies: StatusDependencies) {
     }
   };
 
-  return forMembers(verifyCaller, async (_request, userId) => {
+  return forMembers(verifyCaller, async (_request, { userId }) => {
+    let defaults: Awaited<ReturnType<Policy['getDefaults']>>;
     try {
-      if (!(await useDailyLimit(userId))) return failure(429, 'You reached the daily limit.');
+      defaults = await policy.getDefaults();
+      if (!(await useDailyLimit(userId, defaults.dailyLimit))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
-      log('error', 'Daily limit check failed', { userId, ...describeError(error) });
+      log('error', 'Settings or daily limit check failed', { userId, ...describeError(error) });
       return failure(503, 'The daily limit could not be checked. Try again shortly.');
     }
+    const { deploymentFor } = defaults;
     const deployments = [...new Set(FEATURES.map(deploymentFor))];
     const models = await Promise.all(
       deployments.map(async (deployment) => ({
@@ -61,7 +65,7 @@ interface UsageDependencies {
 }
 
 export function createUsageHandler({ verifyCaller, usageLog, getOutcomes, log }: UsageDependencies) {
-  return forMembers(verifyCaller, async (_request, userId) => {
+  return forMembers(verifyCaller, async (_request, { userId }) => {
     try {
       const [usage, outcomes] = await Promise.all([usageLog.report(), getOutcomes()]);
       return success({ ...usage, outcomes: [...outcomes] } satisfies UsageResponse);

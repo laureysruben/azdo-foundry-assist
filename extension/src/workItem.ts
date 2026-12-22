@@ -41,6 +41,12 @@ export interface FieldChange {
   readonly text: string;
 }
 
+/** The project of the open work item. A board can show items from other projects than its own. */
+export async function readProject(form: Pick<WorkItemForm, 'getFieldValues'>): Promise<string> {
+  const values = await form.getFieldValues([PROJECT], { returnOriginalValue: false });
+  return String(values[PROJECT] ?? '');
+}
+
 /** Reads the open work item, including unsaved edits. */
 export async function readWorkItem(form: WorkItemForm): Promise<OpenWorkItem> {
   // Not every work item type has every field, so only ask for the ones that exist.

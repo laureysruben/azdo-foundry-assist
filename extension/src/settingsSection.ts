@@ -1,0 +1,48 @@
+import type { History } from '@assist/shared';
+import { el, messageOf, table } from './dom';
+
+interface Loaded<T> {
+  readonly settings: T;
+  readonly version: string | null;
+  readonly history: History;
+}
+interface SectionOptions<T, R extends Loaded<T>> {
+  readonly load: () => Promise<R>;
+  readonly save: (settings: T, version: string | null) => Promise<R>;
+  /** Builds the form, and returns how to read the settings from it. Reading throws when a value is not valid. */
+  readonly build: (reply: R) => { readonly elements: readonly HTMLElement[]; readonly read: () => T };
+}
+
+/** A form with a save button and the latest changes. Shows why when the settings cannot be loaded. */
+export async function showSettingsSection<T, R extends Loaded<T>>(root: HTMLElement, { load, save, build }: SectionOptions<T, R>): Promise<void> {
+  const show = (reply: R, message = '') => {
+    const { elements, read } = build(reply);
+    const button = el('button', { type: 'button' }, 'Save settings');
+    const status = el('p', { role: 'status' }, message);
+    const form = el('fieldset', {}, ...elements);
+    button.addEventListener('click', async () => {
+      try {
+        const settings = read();
+        button.disabled = form.disabled = true;
+        status.textContent = 'Saving…';
+        show(await save(settings, reply.version), 'Saved. It applies from the next request.');
+      } catch (error) {
+        status.textContent = messageOf(error);
+        button.disabled = form.disabled = false;
+      }
+    });
+    root.replaceChildren(form, button, status, ...describeHistory(reply.history));
+  };
+  root.replaceChildren(el('p', {}, 'Loading…'));
+  try {
+    show(await load());
+  } catch (error) {
+    root.replaceChildren(el('p', {}, messageOf(error)));
+  }
+}
+
+function describeHistory(history: History): HTMLElement[] {
+  if (history.length === 0) return [];
+  const rows = history.map(({ at, by, changes }) => [new Date(at).toLocaleString(), by, changes.join('\n')]);
+  return [el('h2', {}, 'Latest changes'), table(['When', 'Who', 'What'], rows)];
+}

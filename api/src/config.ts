@@ -23,6 +23,7 @@ const settingsSchema = z.object({
   AzureWebJobsStorage__accountName: z.string().regex(/^[a-z0-9]{3,24}$/, 'must be a storage account name'),
   DAILY_SUMMARY_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_SUMMARY_LIMIT),
   DAILY_REVIEW_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_REVIEW_LIMIT),
+  FOUNDRY_DEPLOYMENTS: z.string().default(''),
   MODEL_PRICES: z.preprocess((value) => value || undefined, pricesSettingSchema.optional()),
 });
 
@@ -31,6 +32,8 @@ export interface Config {
   readonly foundryEndpoint: string;
   readonly dailyReviewLimit: number;
   readonly deploymentFor: (feature: Feature) => string;
+  /** The deployments an administrator can choose from in the settings. */
+  readonly deployments: readonly string[];
   readonly modelPrices: ModelPrices;
   readonly managedIdentityClientId: string | undefined;
   readonly storageAccountName: string;
@@ -45,11 +48,14 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   }
   // FOUNDRY_DEPLOYMENT_SUMMARY and so on override the default model for one feature.
   const deployments = new Map(FEATURES.map((feature) => [feature, env[`FOUNDRY_DEPLOYMENT_${feature.toUpperCase()}`] || undefined]));
+  const deploymentFor = (feature: Feature) => deployments.get(feature) ?? parsed.data.FOUNDRY_DEPLOYMENT;
+  const extra = parsed.data.FOUNDRY_DEPLOYMENTS.split(',').map((name) => name.trim()).filter(Boolean);
   return {
     organization: parsed.data.AZDO_ORGANIZATION,
     foundryEndpoint: parsed.data.FOUNDRY_ENDPOINT,
     dailyReviewLimit: parsed.data.DAILY_REVIEW_LIMIT,
-    deploymentFor: (feature) => deployments.get(feature) ?? parsed.data.FOUNDRY_DEPLOYMENT,
+    deploymentFor,
+    deployments: [...new Set([...FEATURES.map(deploymentFor), ...extra])],
     modelPrices: parsed.data.MODEL_PRICES ?? {},
     managedIdentityClientId: parsed.data.AZURE_CLIENT_ID,
     storageAccountName: parsed.data.AzureWebJobsStorage__accountName,

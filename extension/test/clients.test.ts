@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest';
 import { createAzdoClient } from '../src/azdoClient';
-import { requestAssist, sendFeedback } from '../src/backendClient';
+import { getAccess, requestAssist, sendFeedback } from '../src/backendClient';
+import { createDirectoryClient } from '../src/directoryClient';
 import type { OpenWorkItem } from '../src/workItem';
 
 const text = { type: 'User Story', title: 'T', description: '', reproSteps: '', acceptanceCriteria: '' };
@@ -60,10 +61,12 @@ test('suggests a fitting child type', async () => {
 test('asks the backend and checks its reply', async () => {
   const good = { result: { criteria: ['a'] }, usage: null };
   const fetchFn = reply(good);
-  const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', workItem: text, fetchFn: fn });
+  const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', projectId: 'p1', workItem: text, fetchFn: fn });
   expect(await ask(fetchFn)).toEqual(good);
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/assist');
   await expect(ask(reply({ result: { criteria: 1 }, usage: null }))).rejects.toThrow(/unexpected/);
+  expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toMatchObject({ projectId: 'p1' });
+  await expect(ask(reply({}, 403))).rejects.toThrow(/turned off/);
   await expect(ask(reply({}, 429))).rejects.toThrow(/limit/);
   await expect(ask(reply({}, 500))).rejects.toThrow(/not available/);
   await expect(ask(async () => { throw new TypeError('x'); })).rejects.toThrow(/reach/);
@@ -74,4 +77,39 @@ test('sends counts, and stays silent when that fails', async () => {
   await sendFeedback('https://api.test', 'tok', { feature: 'tests', shown: 2 }, fetchFn);
   expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toEqual({ feature: 'tests', shown: 2 });
   await sendFeedback('https://api.test', 'tok', { feature: 'tests' }, async () => { throw new TypeError('offline'); });
+});
+
+test('asks which features are available in a project', async () => {
+  const fetchFn = reply({ features: ['gaps'] });
+  expect(await getAccess('https://api.test', 'tok', 'p1', fetchFn)).toEqual(['gaps']);
+  expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/access?project=p1');
+  await expect(getAccess('https://api.test', 'tok', 'p1', reply({}, 503))).rejects.toThrow();
+});
+
+test('finds the ID of a project by its name', async () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const fetchFn = reply({ id });
+  expect(await azdo(fetchFn).getProjectId('My Project')).toBe(id);
+  expect(String(fetchFn.mock.calls[0]![0])).toContain('/_apis/projects/My%20Project');
+});
+
+test('reads all projects, page by page', async () => {
+  const page = (from: number, count: number) => Response.json({ value: Array.from({ length: count }, (_, i) => ({ id: `P${from + i}`, name: `Project ${from + i}` })) });
+  const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(page(0, 200)).mockResolvedValueOnce(page(200, 1));
+  const directory = createDirectoryClient({ organization: 'our-org', getToken: async () => 'tok', fetchFn });
+  expect(await directory.getProjects()).toHaveLength(201);
+  expect(String(fetchFn.mock.calls[1]![0])).toContain('skip=200');
+});
+
+test('finds active people and groups', async () => {
+  const fetchFn = reply({ value: [
+    null, { id: 'A', descriptor: 'd1', providerDisplayName: 'Ann', isActive: true },
+    { id: 'B', descriptor: 'd2', providerDisplayName: '[Org]\\Team', isContainer: true }, { id: 'C', descriptor: 'd3', isActive: false },
+  ] });
+  const directory = createDirectoryClient({ organization: 'our-org', getToken: async () => 'tok', fetchFn });
+  expect(await directory.findPeople('a & b')).toEqual([
+    { id: 'a', descriptor: 'd1', name: 'Ann', isGroup: false }, { id: 'b', descriptor: 'd2', name: '[Org]\\Team', isGroup: true },
+  ]);
+  expect(String(fetchFn.mock.calls[0]![0])).toContain('filterValue=a+%26+b');
+  await expect(createDirectoryClient({ organization: 'o', getToken: async () => 't', fetchFn: reply({}, 403) }).findPeople('ann')).rejects.toThrow(/403/);
 });

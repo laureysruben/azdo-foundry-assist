@@ -57,6 +57,12 @@ of spike 4, and 0.6 and 0.7 build on it.
 
 ## 0.5 Settings and access
 
+**Status:** built, except these parts:
+- *Backend URL* and *Azure DevOps' own feature switches* wait for spikes 2 and 3 in the real organization.
+  Until then the URL stays in the package, and a project that is off shows a panel with a short message.
+- *Repository switch*: moved to 0.7, where the setup per repository is built.
+- `vso.project_write` is therefore not requested yet. `vso.project` (read) is, for the list of projects.
+
 **Settings page (organization administrators)**
 - Turn each feature on or off: summary, improve, acceptance criteria, child items, test cases, gaps, review.
 - Set each feature to *everyone* or to *selected users and groups*.
@@ -72,7 +78,7 @@ then user or group. All must allow it. A missing answer from Azure DevOps means 
 
 **How it works**
 - New table `assistsettings` with versioned documents, so two administrators cannot overwrite each other.
-- `GET /api/me?project=` returns what this user may use here. The panel shows only that.
+- `GET /api/access?project=` returns what this user may use here. The panel shows only that.
 - Every request sends its project, and the backend applies the same rules again. Hiding a button is not
   a security measure. Group results are remembered for five minutes.
 - Pipelines are checked on project and repository instead of on user.

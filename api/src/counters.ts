@@ -1,11 +1,8 @@
-import { RestError, type TableClient } from '@azure/data-tables';
+import type { TableClient } from '@azure/data-tables';
+import { CALL_TIMEOUT_MS, createTableOnce, isConflict, isMissing } from './tables';
 
 const MAX_ATTEMPTS = 10;
 const BACKOFF_STEP_MS = 20;
-const CALL_TIMEOUT_MS = 5_000; // one hanging call must not block the additions waiting behind it
-const NOT_FOUND = 404;
-const ALREADY_EXISTS = 409;
-const CHANGED_MEANWHILE = 412;
 
 export type CounterTable = Pick<TableClient, 'createTable' | 'getEntity' | 'createEntity' | 'updateEntity' | 'listEntities'>;
 export type Counts = Readonly<Record<string, number>>;
@@ -26,14 +23,7 @@ export interface Counters {
 
 /** Counters in Table storage. Etags keep simultaneous additions correct across instances. */
 export function createCounters(table: CounterTable): Counters {
-  let tableReady: Promise<void> | null = null;
-  const ensureTable = () => {
-    tableReady ??= table.createTable({ abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) }).catch((error: unknown) => {
-      tableReady = null; // try again on the next request
-      throw error;
-    });
-    return tableReady;
-  };
+  const ensureTable = createTableOnce(table);
 
   // Additions to one counter wait for each other here, so that only other instances can get in between.
   const queues = new Map<string, Promise<unknown>>();
@@ -92,7 +82,7 @@ async function read(table: CounterTable, { partitionKey, rowKey }: CounterKey) {
     const entity = await table.getEntity(partitionKey, rowKey, { abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
     return { counts: numbersOf(entity), etag: entity.etag };
   } catch (error) {
-    if (hasStatus(error, NOT_FOUND)) return null;
+    if (isMissing(error)) return null;
     throw error;
   }
 }
@@ -105,11 +95,7 @@ async function save(table: CounterTable, key: CounterKey, counts: Counts, etag: 
     else await table.createEntity({ ...counts, ...key }, { abortSignal });
     return true;
   } catch (error) {
-    if (hasStatus(error, ALREADY_EXISTS) || hasStatus(error, CHANGED_MEANWHILE)) return false;
+    if (isConflict(error)) return false;
     throw error;
   }
-}
-
-function hasStatus(error: unknown, status: number): boolean {
-  return error instanceof RestError && error.statusCode === status;
 }
