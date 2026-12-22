@@ -70,6 +70,7 @@ const modelDependencies = (context: InvocationContext) => ({
   modelFor,
   recordUsage: usageLog.record,
   reserveTokens: usageLog.reserve,
+  releaseTokens: usageLog.release,
   log: logTo(context),
 });
 

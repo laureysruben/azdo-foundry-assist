@@ -17,7 +17,8 @@ export interface Place {
 export interface UsageLog {
   /** Takes tokens from this month before a request starts, so that requests at the same time cannot pass the limit together. False when the limit is reached. */
   reserve(tokens: number, limit: number): Promise<boolean>;
-  /** Replaces the reserved tokens by the real ones. Without usage they stay, because Azure can still charge a request that was cut off. */
+  release(tokens: number): Promise<void>;
+  /** Counts the real tokens, and gives back the reserved ones. */
   record(feature: string, deployment: string, usage: Usage | null, place?: Place, reserved?: number): Promise<void>;
   /** All tokens since the start of the month. */
   getMonthTokens(): Promise<number>;
@@ -59,12 +60,13 @@ export function createUsageLog({ counters, months, places, prices, now = () => n
 
   return {
     reserve: (tokens, limit) => months.add(monthKey(), { tokens }, ({ tokens: used = 0 }) => used < limit),
+    release: async (tokens) => { await months.add(monthKey(), { tokens: -tokens }); },
     async record(feature, deployment, usage, place, reserved = 0) {
       const { inputTokens, outputTokens } = usage ?? { inputTokens: 0, outputTokens: 0 };
       const amounts = { requests: 1, inputTokens, outputTokens };
       const partitionKey = toDayKey(now());
       await Promise.all([
-        months.add(monthKey(), { tokens: usage ? inputTokens + outputTokens - reserved : 0 }),
+        months.add(monthKey(), { tokens: inputTokens + outputTokens - reserved }),
         counters.add({ partitionKey, rowKey: [feature, deployment].join(KEY_SEPARATOR) }, amounts),
         ...(place ? [places.add({ partitionKey, rowKey: [place.projectId, place.repositoryId ?? '', deployment].join(KEY_SEPARATOR) }, amounts)] : []),
       ]);

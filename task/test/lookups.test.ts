@@ -97,9 +97,9 @@ describe('lookups', () => {
     expect(await lookup({ path: 'nowhere' })).toMatch(/Nothing/);
   });
 
-  test('searches exact text in commits only, without secrets or binary files', async () => {
+  test('searches exact text in commits only, without secrets or binary data', async () => {
     const found = await lookup({ tool: 'search', query: 'total(' });
-    expect(found.split('\n').sort()).toEqual([`${ODD}:1: odd total(`, 'src/café.ts:1: total(\'x\');', 'src/orders.ts:1: export function total(a) {']);
+    expect(found.split('\n').sort()).toEqual([`${ODD}:1: odd total(`, 'logo.bin:1: (a line with binary data)', 'src/café.ts:1: total(\'x\');', 'src/orders.ts:1: export function total(a) {']);
     expect(await lookup({ tool: 'search', query: 'total(', path: 'src/orders.ts' })).toBe('src/orders.ts:1: export function total(a) {');
     expect(await lookup({ tool: 'search', query: '--open-files-in-pager=touch x' })).toBe('No matches.');
     expect(await lookup({ tool: 'search', query: ' ' })).toMatch(/Give/);

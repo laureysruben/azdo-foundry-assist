@@ -13,7 +13,7 @@ async function send(request: unknown, answer: unknown = result) {
   const useDailyLimit = vi.fn(async () => true);
   const ask = vi.fn<AskModel>(async () => ({ text: JSON.stringify(answer), truncated: false, usage: null }));
   const recordUsage = vi.fn(async () => undefined);
-  const handler = createReviewHandler({ reserveTokens, verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 5, monthlyTokens: 1_000 }), useDailyLimit, modelFor: () => ask, recordUsage, log: vi.fn() });
+  const handler = createReviewHandler({ reserveTokens, releaseTokens: async () => undefined, verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 5, monthlyTokens: 1_000 }), useDailyLimit, modelFor: () => ask, recordUsage, log: vi.fn() });
   const reply = await handler(new Request('http://x/', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(request) }));
   return { reply, ask, recordUsage, useDailyLimit, reserveTokens };
 }

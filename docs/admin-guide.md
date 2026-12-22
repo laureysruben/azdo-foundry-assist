@@ -30,7 +30,7 @@ who uses it.
 - **Limits**: 50 requests per person and 100 reviews per build account per day, and 20 million tokens per month for the organization. A build
   account normally belongs to one project. You can change each limit in the organization settings.
 - At the **monthly limit** no new request starts. A review that already started may go up to 5% over it.
-  Each request first reserves an estimate, so the month can briefly look higher. Requests that were cut off keep that estimate, because Azure can charge them.
+  Each request first reserves an estimate, so the month can briefly look higher. Requests that were cut off keep that estimate, because Azure can still charge them. Refused ones do not.
 - **A hard limit** is the number of tokens per minute of the deployment in the Foundry portal. Set it as low as works for you.
 - **Usage** shows tokens and estimated costs by feature, and for administrators by project and repository.
 - **An alert by Azure**: in the Azure portal, open **Cost Management > Budgets** for the resource group with the Foundry

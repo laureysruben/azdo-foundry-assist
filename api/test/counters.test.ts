@@ -119,8 +119,8 @@ describe('usage log', () => {
     expect(allowed.filter(Boolean)).toHaveLength(3);
     await log.record('summary', 'cheap', { inputTokens: 90, outputTokens: 10 }, undefined, 400);
     expect(await log.getMonthTokens()).toBe(900);
-    await log.record('summary', 'cheap', null, undefined, 400); // cut off, so it can still cost something
-    expect(await log.getMonthTokens()).toBe(900);
+    await log.release(400);
+    expect(await log.getMonthTokens()).toBe(500);
   });
 
   test('adds up per project and repository, the largest first', async () => {

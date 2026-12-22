@@ -10,6 +10,7 @@ const MAX_MATCH_LENGTH = 120; // so that all matches and their count fit in one 
 const MAX_ENTRIES = 300;
 const MAX_COMMAND_LENGTH = 20_000;
 const NO_MATCHES = 1;
+const BINARY_FILE = /\.(?:dll|exe|pdb|so|dylib|lib|a|o|class|jar|zip|gz|7z|nupkg|png|jpe?g|gif|ico|pdf|docx?|xlsx?|pptx?|woff2?|ttf|bin|dat|db)$/i;
 
 export type RunLookup = (lookup: Lookup) => Promise<string>;
 
@@ -50,7 +51,8 @@ const TOOLS: Readonly<Record<Lookup['tool'], Tool>> = {
     const listed = await git('grep', '-l', '-z', '-a', '-F', '-e', query, commit, ...inPath);
     if (listed.code > NO_MATCHES) return 'This search failed.';
     const prefix = `${commit}:`;
-    const files = listed.output.toString('utf8').split('\0').filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length)).filter((name) => !isExcluded(name) && !name.includes('\n'));
+    const files = listed.output.toString('utf8').split('\0').filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length)).filter((name) => !isExcluded(name) && !name.includes('\n'))
+      .sort((a, b) => Number(BINARY_FILE.test(a)) - Number(BINARY_FILE.test(b))); // so that they cannot crowd out code
     if (files.length === 0) return listed.truncated ? 'Too many files match. Search below a path.' : 'No matches.';
 
     const shown = takeFitting(files);
@@ -58,10 +60,11 @@ const TOOLS: Readonly<Record<Lookup['tool'], Tool>> = {
     if (code !== 0) return 'This search failed.';
     // Each line is "<commit>:<path>\0<line number>\0<text>".
     const matches = output.toString('utf8').split('\n').flatMap((line) => {
-      const [file = '', number, text, binary] = line.split('\0');
-      return number === undefined || text === undefined || binary !== undefined ? [] : [`${file.slice(prefix.length)}:${number}: ${cut(text.trim(), MAX_MATCH_LENGTH)}`];
+      const [file = '', number, text, ...more] = line.split('\0');
+      if (number === undefined || text === undefined) return [];
+      return [`${file.slice(prefix.length)}:${number}: ${more.length > 0 ? '(a line with binary data)' : cut(text.trim(), MAX_MATCH_LENGTH)}`];
     });
-    if (matches.length === 0) return 'No matches.';
+    if (matches.length === 0) return `Found in these files, but the lines cannot be shown:\n${withRest(files, MAX_MATCHES, 'files')}`;
     const rest = files.length - shown.length;
     return withRest(matches, MAX_MATCHES, truncated ? 'matches or more' : 'matches') + (rest > 0 ? `\nand matches in ${rest} more files` : '');
   },

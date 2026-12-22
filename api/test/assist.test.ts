@@ -13,7 +13,7 @@ const servers: Server[] = [];
 afterEach(() => { servers.splice(0).forEach((s) => { s.closeAllConnections(); s.close(); }); });
 
 type Reply = { status?: number; json: unknown };
-type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage' | 'readAs' | 'reserveTokens'>>;
+type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage' | 'releaseTokens' | 'readAs' | 'reserveTokens'>>;
 async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const calls: { path: string; body: any }[] = [];
   const server = createServer((req, res) => {
@@ -32,7 +32,7 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const recordUsage = vi.fn(options.recordUsage ?? (async () => undefined));
   const readAs = options.readAs ?? (() => async () => { throw new Error('no context'); });
   const handler = createAssistHandler({
-    readAs, reserveTokens: async () => true, organization: 'our-org', getProjectSettings: async () => projectSettingsSchema.parse({ lookups: [] }),
+    readAs, reserveTokens: async () => true, releaseTokens: async () => undefined, organization: 'our-org', getProjectSettings: async () => projectSettingsSchema.parse({ lookups: [] }),
     verifyCaller: async () => ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 7, monthlyTokens: 1_000 }), useDailyLimit: async () => true,
     ...options, recordUsage, log, modelFor: (deployment) => createModel({ client, deployment }),
   });
@@ -119,6 +119,21 @@ describe('POST /api/assist', () => {
     expect(reply.status).toBe(502);
     expect(JSON.stringify([reply, log.mock.calls])).not.toContain('SECRET-DETAIL');
     expect(log).toHaveBeenCalledWith('error', 'Model request failed', expect.objectContaining({ status: 400, feature: 'summary', userId: 'user-1' }));
+  });
+
+  test('gives reserved tokens back when the person reached the daily limit', async () => {
+    const releaseTokens = vi.fn(async () => undefined);
+    const { send, recordUsage } = await setup({}, { useDailyLimit: async () => false, releaseTokens });
+    expect((await send(summary)).status).toBe(429);
+    expect(releaseTokens).toHaveBeenCalledWith(expect.any(Number));
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  test.each([[400, true], [500, false]])('after the answer %i of the model, gives reserved tokens back: %s', async (status, isGivenBack) => {
+    const { send, recordUsage } = await setup({ '/responses': { status, json: {} } });
+    await send(summary);
+    const [, , , , released] = recordUsage.mock.calls[0] as unknown as [string, string, null, object, number];
+    expect(released > 0).toBe(isGivenBack);
   });
 
   test('finishes recording before it replies, and counts failed requests', async () => {

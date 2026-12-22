@@ -192,7 +192,7 @@ test('drafts a profile from README files, the wiki and work items', async () => 
   const isProjectAdmin = vi.fn(async () => true);
   const recordUsage = vi.fn(async () => undefined);
   const handler = createProfileDraftHandler({
-    isProjectAdmin, reserveTokens: async () => true, readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage, log: vi.fn(), modelFor: () => askModel,
+    isProjectAdmin, reserveTokens: async () => true, releaseTokens: async () => undefined, readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage, log: vi.fn(), modelFor: () => askModel,
     verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), authorize: async () => ({ ok: true, deployment: 'm', dailyLimit: 5, monthlyTokens: 1_000 }),
   });
   const send = (body: unknown) => handler(new Request('http://x', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));

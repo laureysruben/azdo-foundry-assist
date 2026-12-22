@@ -24,6 +24,7 @@ export interface ModelDependencies {
   readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null, place: Place, reserved: number) => Promise<void>;
   /** Takes tokens from the month of the organization. False when its limit is reached. */
   readonly reserveTokens: (tokens: number, limit: number) => Promise<boolean>;
+  readonly releaseTokens: (tokens: number) => Promise<void>;
   readonly log: Log;
 }
 
@@ -47,9 +48,15 @@ interface ModelEndpoint {
   readonly prepare: (body: unknown) => Job | null;
 }
 
+/** The model did nothing, so it costs nothing. After a timeout or a server error that is not certain, and the reserved tokens stay. */
+function isRefusal(error: unknown): boolean {
+  const { status } = describeError(error);
+  return typeof status === 'number' && status >= 400 && status < 500;
+}
+
 /** Logs who, which feature, how long and how many tokens. Never logs input text or model output. */
 export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelDependencies) {
-  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, reserveTokens, log } = dependencies;
+  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, reserveTokens, releaseTokens, log } = dependencies;
   return forMembers(verifyCaller, async (request, caller) => {
     const { userId } = caller;
     if (Number(request.headers.get('content-length')) > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
@@ -75,10 +82,13 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     const reserved = Math.ceil(body.length / CHARACTERS_PER_TOKEN) + TOKENS_PER_ANSWER;
 
     try {
-      if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) return failure(429, 'You reached the daily limit.');
       if (!(await reserveTokens(reserved, isFollowUp ? monthlyTokens * FOLLOW_UP_MARGIN : monthlyTokens))) {
         log('error', 'Monthly token limit reached', { monthlyTokens });
         return failure(429, 'The organization reached its monthly limit.');
+      }
+      if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) {
+        await releaseTokens(reserved);
+        return failure(429, 'You reached the daily limit.');
       }
     } catch (error) {
       log('error', 'Limit check failed', { userId, ...describeError(error) });
@@ -88,9 +98,14 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     const startedAt = Date.now();
     const overall = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
     let usage: Usage | null = null;
+    let isAllCounted = true;
     const askModel = modelFor(deployment);
     const ask: AskFor = async (prompt, schema, timeoutMs = MODEL_TIMEOUT_MS) => {
-      const reply = await askModel(prompt, AbortSignal.any([overall, AbortSignal.timeout(Math.min(timeoutMs, MODEL_TIMEOUT_MS))]));
+      const reply = await askModel(prompt, AbortSignal.any([overall, AbortSignal.timeout(Math.min(timeoutMs, MODEL_TIMEOUT_MS))])).catch((error: unknown) => {
+        isAllCounted &&= isRefusal(error);
+        throw error;
+      });
+      isAllCounted &&= reply.usage !== null;
       if (reply.usage) usage = { inputTokens: (usage?.inputTokens ?? 0) + reply.usage.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + reply.usage.outputTokens };
       const result = schema.safeParse(parseJson(reply.text));
       if (reply.truncated || !result.success) throw new UnusableAnswer(reply.truncated ? 'cut off' : 'wrong form');
@@ -109,7 +124,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
       log('error', 'Model request failed', { ...details(), ...describeError(error) });
       return failure(502, 'The AI service could not answer. Try again shortly.');
     } finally {
-      await recordSafely(() => recordUsage(feature, deployment, usage, { projectId, ...(repositoryId ? { repositoryId } : {}) }, reserved), log);
+      await recordSafely(() => recordUsage(feature, deployment, usage, { projectId, ...(repositoryId ? { repositoryId } : {}) }, isAllCounted ? reserved : 0), log);
     }
   });
 }

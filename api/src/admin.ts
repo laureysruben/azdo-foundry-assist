@@ -61,7 +61,7 @@ export function createStatusHandler(dependencies: StatusDependencies) {
 
 interface UsageDependencies {
   readonly verifyCaller: VerifyCaller;
-  readonly usageLog: Omit<UsageLog, 'record' | 'reserve'>;
+  readonly usageLog: Omit<UsageLog, 'record' | 'reserve' | 'release'>;
   readonly policy: Pick<Policy, 'getDefaults'>;
   readonly isOrganizationAdmin: (caller: Caller) => Promise<boolean>;
   readonly getOutcomes: () => Promise<readonly Outcome[]>;

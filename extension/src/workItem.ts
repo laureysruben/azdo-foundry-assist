@@ -106,18 +106,26 @@ const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !EDITOR_
 // Markdown is sent as it is: reading it as HTML would drop text such as <tenant-id>.
 const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToText(stored));
 
-/** Loading an image tells its server that someone looked, and what is in the address. So only images that were already there stay. */
+/** Loading an image tells its server that someone looked, and what is in the address. So only images that were already there stay, exactly as they were. */
 function dropNewImages(text: string, existing: string): string {
   return text.replace(/!\[/g, (start, offset: number) => {
-    const address = /^!\[[^\]]*\]\(([^\s)]+)\)/.exec(text.slice(offset))?.[1];
-    return address && existing.includes(`](${address})`) ? start : '!\\[';
+    const image = /^!\[[^[\]]*\]\([^\s()]+(?: =\d*x\d*)?\)/.exec(text.slice(offset))?.[0];
+    return image && existing.includes(image) ? start : '!\\[';
   });
 }
 
+/** What looks like code here can still be live text for the viewer, so a new tag with attributes gets escaped there too. */
+const escapeNewTags = (code: string, existing: string): string =>
+  code.replace(/<(?=[a-z][\w:-]*[\s/][^]*=)/gi, (start, offset: number) => {
+    const tag = /^<[^>]*>/.exec(code.slice(offset))?.[0];
+    return tag && existing.includes(tag) ? start : '&lt;';
+  });
+
 /** Code spans show their text literally, so escaping there would become visible. */
 function escapeMarkdown(text: string, existing: string): string {
-  const codes = text.match(CERTAIN_CODE) ?? [];
-  return text.split(CERTAIN_CODE).map((part, index) => dropNewImages(escapeHtml(part), existing) + (codes[index] ?? '')).join('');
+  const safe = dropNewImages(text, existing);
+  const codes = safe.match(CERTAIN_CODE) ?? [];
+  return safe.split(CERTAIN_CODE).map((part, index) => escapeHtml(part) + escapeNewTags(codes[index] ?? '', existing)).join('');
 }
 
 function format(item: OpenWorkItem, field: TextField, text: string): string {

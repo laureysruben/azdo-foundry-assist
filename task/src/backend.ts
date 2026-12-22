@@ -6,6 +6,7 @@ const TIMEOUT_MS = 180_000;
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   401: 'The backend did not accept the identity of this build.',
   404: 'The backend does not know this feature yet. Update it first.',
+  502: 'The AI service could not answer. Its number of tokens per minute can be too low.',
   429: 'The daily limit for reviews or the monthly limit of the organization is reached.',
 };
 
