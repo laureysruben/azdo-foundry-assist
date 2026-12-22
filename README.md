@@ -1,12 +1,14 @@
 # azdo-foundry-assist
 
 Azure DevOps Services extension that uses your own Microsoft Foundry model.
-Phase 0 adds one button to the work item form that streams a summary. See [PLAN.md](PLAN.md).
+The assistant sits in the work item form. It can summarize, improve texts, write acceptance criteria,
+split work into child items, write test cases and find gaps. Nothing is saved or created until you
+choose it. A pipeline task can also review pull requests. See [PLAN.md](PLAN.md).
 
 | Folder | Contents |
 |---|---|
 | `extension/` | The panel on the work item form |
-| `api/` | Azure Function: checks the caller, calls Foundry, streams the answer |
+| `api/` | Azure Function: checks the caller, calls Foundry, checks the answer |
 | `shared/` | Request and response format used by both |
 | `infra/` | Bicep template for the Function App and its permissions |
 
@@ -153,22 +155,95 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 1. Upload the `.vsix` at https://marketplace.visualstudio.com/manage and share it with your
    organization. Keep it private.
 2. In Azure DevOps, install it from Organization settings > Extensions > Shared.
-3. Open a work item and select **Summarize** in the "AI summary" group.
+3. Open a work item and select **Summarize** in the "AI assistant" group.
 
 ### Update to a newer version
 
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
 window, and repeat steps 4, 5 and 6. Update the backend before the extension.
 
+## Settings
+
+Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use
+per feature. Change these app settings on the Function App:
+
+| Setting | Meaning |
+|---|---|
+| `FOUNDRY_DEPLOYMENT` | The default model deployment |
+| `FOUNDRY_DEPLOYMENT_<FEATURE>` | Another deployment for one feature: `SUMMARY`, `IMPROVE`, `CRITERIA`, `CHILDREN`, `TESTS`, `GAPS` or `REVIEW`. The model must support structured outputs |
+| `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
+| `DAILY_REVIEW_LIMIT` | Pull request reviews per day for each pipeline identity (default 100) |
+| `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
+
+Creating the backend again with the Bicep template replaces settings you changed by hand.
+
+## Pull request reviews
+
+1. Add a pipeline, for example `foundry-review.yml` on the main branch:
+
+   ```yaml
+   trigger: none
+   pool:
+     vmImage: ubuntu-latest
+   steps:
+     - checkout: none
+     - task: FoundryReview@0
+   ```
+
+2. Repository settings > Security: give the project's **Build Service** account
+   **Contribute to pull requests**.
+3. Branch policies of the main branch > Build validation: add the pipeline as an **optional** check.
+
+The task comments on at most 10 lines per run and keeps one summary up to date. It does not repeat its
+comments, skips drafts, and never fails the build. Optional settings go in `.foundry-review.json` in the
+root of the **target** branch. A change to it therefore only counts after it is merged:
+
+```json
+{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5 }
+```
+
+Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
+The changed code of other files is, so exclude folders that your team may not share with the model.
+
+People who can change `foundry-review.yml` in a pull request also control what that build does, like with
+any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
+
+## Checking quality
+
+Run the evaluation set before you deploy changed prompts or another model. It uses your own `az login`,
+which needs the **Cognitive Services User** role on the Foundry resource:
+
+```bash
+export FOUNDRY_ENDPOINT="https://<foundry-resource>.openai.azure.com/openai/v1/" FOUNDRY_DEPLOYMENT="<deployment>"
+npm run evaluate -w eval
+```
+
+```powershell
+$env:FOUNDRY_ENDPOINT = "https://<foundry-resource>.openai.azure.com/openai/v1/"; $env:FOUNDRY_DEPLOYMENT = "<deployment>"
+npm.cmd run evaluate -w eval
+```
+
+Add your own cases as JSON files in `eval/cases`, in the format of `eval/examples`. Git ignores that
+folder, so real work items stay on your computer. Add `-- --verbose` to see the answers.
+
+The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve
+useful ones as **Resolved** and others as **Won't fix**, then count them with:
+
+```bash
+npm run review-stats -w eval -- <organization> <project> <repository>
+```
+
 ## Security notes
 
 - The backend asks Azure DevOps who owns each token. A 200 answer is not enough: organizations
   with public projects answer invalid tokens with 200 and an anonymous identity.
 - Every user of the configured organization can use the backend, up to a daily limit per person.
-  The limit is 50 and resets at midnight UTC. Failed summaries count too. Change it with
+  The limit is 50 and resets at midnight UTC. Failed requests count too. Change it with
   `dailySummaryLimit` when you create the backend, or with the `DAILY_SUMMARY_LIMIT` app setting.
 - The storage account holds one row per person per day: their Azure DevOps user ID and a count.
   If the count cannot be checked, requests are refused.
+- The backend address is fixed when the extension is built. Extension settings can be changed by
+  ordinary members, who could otherwise send everyone's sign-in tokens to their own server.
 - Work item text and model output are never logged, and Foundry is told not to store responses.
 
 ## Known limits

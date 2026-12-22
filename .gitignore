@@ -7,6 +7,8 @@ coverage/
 .env.*
 !.env.example
 local.settings.json
-/.vs/azdo-foundry-assist/FileContentIndex
-/.vs/slnx.sqlite
-/.vs/azdo-foundry-assist/v18
+extension/FoundryReview/
+eval/dist/
+# Real work items and code. This repository is public, so they stay on your computer.
+eval/cases/
+/.vs/

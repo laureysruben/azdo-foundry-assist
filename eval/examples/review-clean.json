@@ -1,0 +1,19 @@
+{
+  "kind": "review",
+  "name": "Review stays silent on a harmless change",
+  "review": {
+    "title": "Rename a label",
+    "description": "",
+    "instructions": "",
+    "known": [],
+    "files": [
+      {
+        "path": "/src/labels.ts",
+        "diff": "@@\n 3 export const labels = {\n- save: 'Save',\n+4   save: 'Save changes',\n 5   cancel: 'Cancel',\n 6 };"
+      }
+    ]
+  },
+  "expect": {
+    "maxItems": 0
+  }
+}

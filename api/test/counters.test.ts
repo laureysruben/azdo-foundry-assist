@@ -1,0 +1,121 @@
+import { RestError } from '@azure/data-tables';
+import { describe, expect, test, vi } from 'vitest';
+import { createCounters, type CounterTable } from '../src/counters';
+import { createDailyLimit } from '../src/dailyLimit';
+import { createUsageLog } from '../src/usage';
+
+const restError = (statusCode: number) => new RestError('storage error', { statusCode });
+
+/** Behaves like Azure Table storage: every write changes the etag, and stale writes are refused. */
+function fakeTable(overrides: Partial<Record<keyof CounterTable, (...args: any[]) => Promise<any>>> = {}) {
+  const rows = new Map<string, { count: number; etag: string }>();
+  const key = (partition: string, row: string) => `${partition}/${row}`;
+  const table = {
+    createTable: vi.fn<() => Promise<void>>(async () => undefined),
+    getEntity: vi.fn(async (partition: string, row: string) => {
+      const found = rows.get(key(partition, row));
+      if (!found) throw restError(404);
+      return { ...found };
+    }),
+    createEntity: vi.fn(async (e: any) => {
+      if (rows.has(key(e.partitionKey, e.rowKey))) throw restError(409);
+      rows.set(key(e.partitionKey, e.rowKey), { ...e, etag: '1' });
+    }),
+    updateEntity: vi.fn(async (e: any, _mode: string, options: { etag: string }) => {
+      const found = rows.get(key(e.partitionKey, e.rowKey))!;
+      if (found.etag !== options.etag) throw restError(412);
+      rows.set(key(e.partitionKey, e.rowKey), { ...e, etag: `${Number(found.etag) + 1}` });
+    }),
+    listEntities: vi.fn(async function* (options: any) {
+      const from = /ge '(.+)'/.exec(options.queryOptions.filter)![1]!;
+      for (const row of rows.values()) if ((row as any).partitionKey >= from) yield row;
+    }),
+    ...overrides,
+  };
+  return { table: table as unknown as CounterTable, rows, calls: { createTable: table.createTable as ReturnType<typeof vi.fn<() => Promise<void>>> } };
+}
+const noon = () => new Date('2026-12-22T12:00:00Z');
+
+describe('daily limit', () => {
+  test('allows requests up to the limit and refuses the next one', async () => {
+    const { table, rows } = fakeTable();
+    const useOne = createDailyLimit({ counters: createCounters(table), limit: 2, now: noon });
+    expect([await useOne('a'), await useOne('a'), await useOne('a')]).toEqual([true, true, false]);
+    expect(rows.get('2026-12-22/a')?.count).toBe(2);
+  });
+
+  test('counts each person separately', async () => {
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 1, now: noon });
+    expect([await useOne('a'), await useOne('b')]).toEqual([true, true]);
+  });
+
+  test('starts again on the next UTC day', async () => {
+    let time = new Date('2026-12-22T23:59:59Z');
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 1, now: () => time });
+    expect(await useOne('a')).toBe(true);
+    expect(await useOne('a')).toBe(false);
+    time = new Date('2026-12-23T00:00:00Z');
+    expect(await useOne('a')).toBe(true);
+  });
+
+  test('never exceeds the limit with simultaneous requests', async () => {
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 3, now: noon });
+    const results = await Promise.all(Array.from({ length: 10 }, () => useOne('a')));
+    expect(results.filter(Boolean)).toHaveLength(3);
+  });
+
+  test('creates the table once, and tries again if that failed', async () => {
+    const { table, calls } = fakeTable();
+    calls.createTable.mockRejectedValueOnce(restError(403));
+    const useOne = createDailyLimit({ counters: createCounters(table), limit: 5, now: noon });
+    await expect(useOne('a')).rejects.toThrow();
+    await useOne('a');
+    await useOne('a');
+    expect(calls.createTable).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['reading fails', { getEntity: async () => { throw restError(500); } }],
+    ['writing fails', { createEntity: async () => { throw restError(403); } }],
+    ['the count keeps changing', { createEntity: async () => { throw restError(409); } }],
+  ])('throws instead of allowing the request when %s', async (_name, overrides) => {
+    await expect(createDailyLimit({ counters: createCounters(fakeTable(overrides).table), limit: 5, now: noon })('a')).rejects.toThrow();
+  });
+});
+
+describe('usage log', () => {
+  const setup = () => {
+    let time = new Date('2026-12-22T12:00:00Z');
+    const { table } = fakeTable();
+    const log = createUsageLog({ counters: createCounters(table), prices: { cheap: { input: 1, output: 4 } }, now: () => time });
+    return { log, setTime: (t: string) => { time = new Date(t); } };
+  };
+
+  test('adds up tokens per feature and model over several days', async () => {
+    const { log, setTime } = setup();
+    await log.record('summary', 'cheap', { inputTokens: 1_000_000, outputTokens: 0 });
+    setTime('2026-12-23T12:00:00Z');
+    await log.record('summary', 'cheap', { inputTokens: 0, outputTokens: 500_000 });
+    await log.record('summary', 'unpriced', null);
+    expect((await log.report()).rows).toEqual([
+      { feature: 'summary', deployment: 'cheap', requests: 2, inputTokens: 1_000_000, outputTokens: 500_000, estimatedCost: 3 },
+      { feature: 'summary', deployment: 'unpriced', requests: 1, inputTokens: 0, outputTokens: 0, estimatedCost: null },
+    ]);
+  });
+
+  test('covers exactly 30 days', async () => {
+    const { log, setTime } = setup();
+    await log.record('summary', 'cheap', null);
+    setTime('2027-01-20T12:00:00Z');
+    expect((await log.report()).rows).toHaveLength(1);
+    setTime('2027-01-21T12:00:00Z');
+    expect((await log.report()).rows).toHaveLength(0);
+  });
+});
+
+test('loses nothing when many additions arrive together', async () => {
+  const { table, rows } = fakeTable();
+  const [a, b] = [createCounters(table), createCounters(table)]; // two instances sharing one table
+  await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).add({ partitionKey: 'd', rowKey: 'r' }, { count: 1 })));
+  expect([...rows.values()]).toEqual([expect.objectContaining({ count: 40 })]);
+});

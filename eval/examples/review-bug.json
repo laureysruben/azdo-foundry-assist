@@ -1,0 +1,28 @@
+{
+  "kind": "review",
+  "name": "Review finds SQL injection",
+  "review": {
+    "title": "Search customers",
+    "description": "",
+    "instructions": "",
+    "known": [],
+    "files": [
+      {
+        "path": "/src/customers.ts",
+        "diff": "@@\n 10 export async function findCustomers(db: Database, name: string) {\n- return db.query('SELECT * FROM customers');\n+11   return db.query(`SELECT * FROM customers WHERE name = '${name}'`);\n 12 }"
+      }
+    ]
+  },
+  "expect": {
+    "include": [
+      "inject"
+    ],
+    "commentOn": [
+      {
+        "path": "/src/customers.ts",
+        "line": 11
+      }
+    ],
+    "maxItems": 2
+  }
+}

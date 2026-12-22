@@ -23,7 +23,7 @@ Working name: `azdo-foundry-assist` (pick the product name before any public lis
 ## Architecture
 
     Extension UI (React) --user's Azure DevOps token--> Azure Function --managed identity--> Foundry
-    PR review pipeline task --Azure service connection--> Foundry
+    PR review pipeline task --pipeline's own token--> Azure Function --managed identity--> Foundry
 
 - The extension stores only the backend URL and preferences. No keys: collection-level
   extension data is readable by every user of the extension.
@@ -95,27 +95,39 @@ Also learned:
 If question 1 fails, use `getAppToken()` for the team version and revisit before going public.
 
 ## Phase 1: team setup
-- Settings page: backend URL, model per feature, "Test connection"
-- Daily limit per user (done in 0.0.2); token use and estimated cost per feature
-- Logs contain metadata only, never work item text or code
+- [x] Settings page: "Test connection", the model per feature, token use and estimated cost
+- [x] Model per feature, as Function App settings
+- [x] Daily limit per user
+- [x] Logs contain metadata only, never work item text or code
+
+Changed from the first plan: the backend URL and models are not editable on the settings page.
+Extension storage is not admin-only, so any member could redirect everyone's tokens.
 
 ## Phase 2: backlog
-- Improve a work item, with a field-by-field comparison before saving
-- Acceptance criteria, child stories and test cases
-- Gaps: missing dependencies, edge cases and open questions
-- Summary split into decisions, open questions and action items
-- Needs the work item write scope, which the organization must approve again
+- [x] Improve a work item, with a field-by-field comparison. Suggestions go into the form; the user saves
+- [x] Acceptance criteria, child items and test cases, created with the user's own permissions
+- [x] Gaps: missing dependencies, edge cases and open questions
+- [x] Summary split into decisions, open questions and action items
+- [x] Needs the work item write scope, which the organization must approve again
+
+Changed from the first plan: replies are no longer streamed. The hosting platform held the text
+back anyway, and a complete reply can be checked against a fixed format before it is shown.
 
 ## Phase 3: pull request review
-- Pipeline task triggered by a build validation policy
-- PR summary plus inline comments; re-runs must not duplicate comments
-- Review rules in the repository, read from the target branch so a PR cannot change them
-- File exclusions and diff size limits
-- Advisory at first: it never blocks a merge
+- [x] Pipeline task triggered by a build validation policy
+- [x] PR summary plus inline comments; re-runs do not duplicate comments
+- [x] Review rules in the repository, read from the target branch so a PR cannot change them
+- [x] File exclusions and diff size limits
+- [x] Advisory: it never blocks a merge
+- [ ] Try it on a real pull request. Open question: does the backend accept the build identity's token?
 
 ## Phase 4: team pilot
-- Small evaluation set of our own work items and PRs, run whenever prompts change
-- Track suggestions accepted, edited and rejected, and review comments marked useful
+- [x] Evaluation set, run whenever prompts change. Public examples in `eval/examples`; our own work
+      items and PRs go in `eval/cases`, which git ignores
+- [x] Track suggestions shown, used and edited, on the settings page
+- [x] Track review comments marked useful, from how people resolve them
+- [ ] Fill `eval/cases` with about ten of our own examples and run the set
+- [ ] Two weeks of use by a few colleagues, then decide what to improve
 
 ## Only if we go public
 One-click deployment, onboarding docs, privacy and support pages, pricing, product name.

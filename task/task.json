@@ -1,0 +1,18 @@
+{
+  "id": "e75005f3-e406-4c98-a786-6aef78358290",
+  "name": "FoundryReview",
+  "friendlyName": "Foundry Assist pull request review",
+  "description": "Reviews a pull request with your own Microsoft Foundry model. Never fails the build.",
+  "helpMarkDown": "Runs only in pull request builds of Azure Repos. Settings: .foundry-review.json on the target branch.",
+  "category": "Utility",
+  "visibility": ["Build"],
+  "author": "Foundry Assist",
+  "version": { "Major": 0, "Minor": 4, "Patch": 0 },
+  "minimumAgentVersion": "3.232.1",
+  "instanceNameFormat": "Review pull request",
+  "inputs": [],
+  "execution": {
+    "Node20_1": { "target": "index.js" },
+    "Node24": { "target": "index.js" }
+  }
+}

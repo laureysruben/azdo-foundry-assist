@@ -1,0 +1,21 @@
+{
+  "kind": "workItem",
+  "name": "Criteria are in the language of the work item",
+  "feature": "criteria",
+  "workItem": {
+    "type": "User Story",
+    "title": "Wachtwoord opnieuw instellen",
+    "description": "Als gebruiker wil ik mijn wachtwoord opnieuw instellen via een link in een e-mail. De link is 30 minuten geldig."
+  },
+  "expect": {
+    "include": [
+      "30 minuten",
+      "gebruiker|link"
+    ],
+    "exclude": [
+      "the user"
+    ],
+    "minItems": 2,
+    "maxItems": 8
+  }
+}

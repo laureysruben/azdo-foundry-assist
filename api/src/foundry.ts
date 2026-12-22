@@ -1,36 +1,52 @@
+import type { Usage } from '@assist/shared';
 import OpenAI from 'openai';
-import type { StreamEvent, Usage } from '@assist/shared';
 
-const MAX_OUTPUT_TOKENS = 4_000;
+const MAX_OUTPUT_TOKENS = 8_000;
 
 export interface Prompt {
   readonly instructions: string;
   readonly input: string;
+  /** JSON schema the answer must follow. Plain text when left out. */
+  readonly format?: { readonly name: string; readonly schema: Record<string, unknown> };
 }
-type ModelEvent = Exclude<StreamEvent, { type: 'error' }>;
-export type StreamText = (prompt: Prompt, signal: AbortSignal) => AsyncIterable<ModelEvent>;
+export interface ModelReply {
+  readonly text: string;
+  readonly truncated: boolean;
+  readonly usage: Usage | null;
+}
+export type AskModel = (prompt: Prompt, signal: AbortSignal) => Promise<ModelReply>;
 
-interface StreamerOptions {
+interface ModelOptions {
   readonly client: OpenAI;
   readonly deployment: string;
 }
 
-/** Streams from the Responses API, or from Chat Completions for models without Responses support. */
-export function createTextStreamer({ client, deployment }: StreamerOptions): StreamText {
-  return async function* streamText(prompt, signal) {
-    const responses = await openResponsesStream(client, deployment, prompt, signal);
-    if (responses) yield* readResponses(responses);
-    else yield* streamChat(client, deployment, prompt, signal);
-  };
+/** Uses the Responses API, or Chat Completions for models without Responses support. */
+export function createModel({ client, deployment }: ModelOptions): AskModel {
+  return async (prompt, signal) =>
+    (await askResponses(client, deployment, prompt, signal)) ?? (await askChat(client, deployment, prompt, signal));
 }
 
-async function openResponsesStream(client: OpenAI, model: string, prompt: Prompt, signal: AbortSignal) {
+async function askResponses(client: OpenAI, model: string, { instructions, input, format }: Prompt, signal: AbortSignal): Promise<ModelReply | null> {
   try {
-    return await client.responses.create(
-      // store: false stops Foundry from keeping work item text for later retrieval.
-      { model, instructions: prompt.instructions, input: prompt.input, stream: true, store: false, max_output_tokens: MAX_OUTPUT_TOKENS },
+    const response = await client.responses.create(
+      {
+        model,
+        instructions,
+        input,
+        store: false, // stops Foundry from keeping work item text for later retrieval
+        max_output_tokens: MAX_OUTPUT_TOKENS,
+        ...(format ? { text: { format: { type: 'json_schema' as const, strict: true, ...format } } } : {}),
+      },
       { signal },
     );
+    if (response.status === 'failed') throw new Error('The model reported a failure');
+    const { usage } = response;
+    return {
+      text: response.output_text,
+      truncated: response.status === 'incomplete',
+      usage: usage ? { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } : null,
+    };
   } catch (error) {
     const unsupported = error instanceof OpenAI.APIError && error.status === 400 && /model not supported/i.test(error.message);
     if (unsupported) return null;
@@ -38,49 +54,21 @@ async function openResponsesStream(client: OpenAI, model: string, prompt: Prompt
   }
 }
 
-async function* readResponses(stream: AsyncIterable<OpenAI.Responses.ResponseStreamEvent>): AsyncGenerator<ModelEvent> {
-  for await (const event of stream) {
-    switch (event.type) {
-      case 'response.output_text.delta':
-        yield { type: 'delta', text: event.delta };
-        break;
-      case 'response.completed':
-      case 'response.incomplete': {
-        const usage = event.response.usage;
-        yield {
-          type: 'done',
-          usage: usage ? { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } : null,
-          truncated: event.type === 'response.incomplete',
-        };
-        return;
-      }
-      case 'response.failed':
-      case 'error':
-        throw new Error('The model reported a failure');
-    }
-  }
-  throw new Error('The model stream ended early');
-}
-
-async function* streamChat(client: OpenAI, model: string, prompt: Prompt, signal: AbortSignal): AsyncGenerator<ModelEvent> {
-  const stream = await client.chat.completions.create(
+async function askChat(client: OpenAI, model: string, { instructions, input, format }: Prompt, signal: AbortSignal): Promise<ModelReply> {
+  const completion = await client.chat.completions.create(
     {
       model,
-      messages: [{ role: 'system', content: prompt.instructions }, { role: 'user', content: prompt.input }],
-      stream: true,
-      stream_options: { include_usage: true },
+      messages: [{ role: 'system', content: instructions }, { role: 'user', content: input }],
       max_tokens: MAX_OUTPUT_TOKENS,
+      ...(format ? { response_format: { type: 'json_schema' as const, json_schema: { strict: true, ...format } } } : {}),
     },
     { signal },
   );
-  let usage: Usage | null = null;
-  let finishReason: string | null = null;
-  for await (const chunk of stream) {
-    const choice = chunk.choices[0];
-    if (choice?.delta.content) yield { type: 'delta', text: choice.delta.content };
-    finishReason = choice?.finish_reason ?? finishReason;
-    if (chunk.usage) usage = { inputTokens: chunk.usage.prompt_tokens, outputTokens: chunk.usage.completion_tokens };
-  }
-  if (!finishReason) throw new Error('The model stream ended early');
-  yield { type: 'done', usage, truncated: finishReason === 'length' };
+  const choice = completion.choices[0];
+  const { usage } = completion;
+  return {
+    text: choice?.message.content ?? '',
+    truncated: choice?.finish_reason === 'length',
+    usage: usage ? { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens } : null,
+  };
 }

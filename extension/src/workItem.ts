@@ -1,24 +1,112 @@
 import type { IWorkItemFormService } from 'azure-devops-extension-api/WorkItemTracking';
-import type { SummarizeRequest } from '@assist/shared';
+import { TEXT_FIELDS, type TextField, type WorkItemText } from '@assist/shared';
 import { htmlToText } from './htmlToText';
+import { escapeHtml, listToHtml, textToHtml } from './textToHtml';
 
-const TITLE = 'System.Title';
-const DESCRIPTION = 'System.Description';
-const REPRO_STEPS = 'Microsoft.VSTS.TCM.ReproSteps';
+const FIELD_NAMES: Readonly<Record<TextField, string>> = {
+  title: 'System.Title',
+  description: 'System.Description',
+  reproSteps: 'Microsoft.VSTS.TCM.ReproSteps',
+  acceptanceCriteria: 'Microsoft.VSTS.Common.AcceptanceCriteria',
+};
+const TYPE = 'System.WorkItemType';
+const PROJECT = 'System.TeamProject';
+const AREA = 'System.AreaPath';
+const ITERATION = 'System.IterationPath';
 
-export type WorkItemForm = Pick<IWorkItemFormService, 'getFields' | 'getFieldValues'>;
+// Fields hold HTML or Markdown. Only tags that the HTML editor writes count, because Markdown can hold text like List<String>.
+const EDITOR_TAG = /<\/?(div|p|br|span|ul|ol|li|b|strong|i|em|u|s|h[1-6]|table|tbody|tr|td|img|a|pre|code|blockquote|font)(\s[^<>]*)?\/?>/i;
+const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
+// Stricter, for text that stays unescaped: only what Markdown surely shows as code.
+const CERTAIN_CODE = /^```[^`\n]*\n[\s\S]*?\n```$|(?<![\\`])`[^`\n]+`(?!`)/gm;
+// Anything beyond plain paragraphs and simple lists is lost when a field is replaced.
+const RICH_HTML = /<(?!\/?(div|p|br|span|ul|li)\b)[a-z]|<[^>]+\bstyle=[^>]*(color|background|font-weight|font-style|text-decoration)|<li\b[^>]*>(?:(?!<\/li>)[\s\S])*<ul\b/i;
+const RICH_MARKDOWN = /`|\*\*|__|!\[|\]\(|<[a-z]|^\s*(\||#|>|\d+[.)]\s)|^( {4}|\t| +[-*] )/im;
+
+export type WorkItemForm = Pick<IWorkItemFormService, 'getId' | 'getFields' | 'getFieldValues' | 'setFieldValues'>;
+
+export interface OpenWorkItem {
+  /** 0 while the work item has never been saved. */
+  readonly id: number;
+  readonly project: string;
+  readonly areaPath: string;
+  readonly iterationPath: string;
+  readonly text: WorkItemText;
+  /** Values as Azure DevOps stores them. A field the work item type does not have is missing. */
+  readonly stored: Partial<Readonly<Record<TextField, string>>>;
+}
+
+export interface FieldChange {
+  readonly field: TextField;
+  readonly text: string;
+}
 
 /** Reads the open work item, including unsaved edits. */
-export async function readWorkItem(form: WorkItemForm): Promise<SummarizeRequest> {
+export async function readWorkItem(form: WorkItemForm): Promise<OpenWorkItem> {
   // Not every work item type has every field, so only ask for the ones that exist.
   const available = new Set((await form.getFields()).map((field) => field.referenceName));
-  const wanted = [TITLE, DESCRIPTION, REPRO_STEPS].filter((name) => available.has(name));
-  const values = await form.getFieldValues(wanted, { returnOriginalValue: false });
-
-  const description = htmlToText(String(values[DESCRIPTION] ?? ''));
-  const reproSteps = htmlToText(String(values[REPRO_STEPS] ?? ''));
+  const wanted = [...Object.values(FIELD_NAMES), TYPE, PROJECT, AREA, ITERATION].filter((name) => available.has(name));
+  const [id, values] = await Promise.all([form.getId(), form.getFieldValues(wanted, { returnOriginalValue: false })]);
+  const valueOf = (name: string) => String(values[name] ?? '');
+  const stored = Object.fromEntries(
+    TEXT_FIELDS.filter((field) => available.has(FIELD_NAMES[field])).map((field) => [field, valueOf(FIELD_NAMES[field])]),
+  ) as OpenWorkItem['stored'];
   return {
-    title: String(values[TITLE] ?? ''),
-    description: [description, reproSteps && `Repro steps:\n${reproSteps}`].filter(Boolean).join('\n\n'),
+    id,
+    project: valueOf(PROJECT),
+    areaPath: valueOf(AREA),
+    iterationPath: valueOf(ITERATION),
+    stored,
+    text: {
+      type: valueOf(TYPE),
+      title: stored.title ?? '',
+      description: toText(stored.description),
+      reproSteps: toText(stored.reproSteps),
+      acceptanceCriteria: toText(stored.acceptanceCriteria),
+    },
   };
+}
+
+/** True when replacing the field with plain text would lose formatting, images or links. */
+export function hasRichContent(item: OpenWorkItem, field: TextField): boolean {
+  const stored = item.stored[field] ?? '';
+  if (field === 'title') return false;
+  return (isMarkdown(stored) ? RICH_MARKDOWN : RICH_HTML).test(stored);
+}
+
+/** Puts new texts in the open form. The user still has to save the work item. */
+export async function changeFields(form: WorkItemForm, item: OpenWorkItem, changes: readonly FieldChange[]): Promise<void> {
+  await setFields(form, item, changes.map(({ field, text }) => [field, format(item, field, text)]));
+}
+
+/** Adds criteria below the existing ones, or below the description for types without that field. */
+export async function addCriteria(form: WorkItemForm, item: OpenWorkItem, criteria: readonly string[]): Promise<void> {
+  const field = item.stored.acceptanceCriteria === undefined ? 'description' : 'acceptanceCriteria';
+  const existing = item.stored[field] ?? '';
+  const added = isMarkdown(existing) ? `\n\n${criteria.map((line) => `- ${escapeMarkdown(line)}`).join('\n')}` : listToHtml(criteria);
+  await setFields(form, item, [[field, existing + added]]);
+}
+
+async function setFields(form: WorkItemForm, item: OpenWorkItem, values: readonly (readonly [TextField, string])[]): Promise<void> {
+  const current = await readWorkItem(form);
+  const changed = current.id !== item.id || values.some(([field]) => current.stored[field] !== item.stored[field]);
+  if (changed) throw new Error('This work item changed in the meantime. Run the assistant again.');
+  const results = await form.setFieldValues(Object.fromEntries(values.map(([field, value]) => [FIELD_NAMES[field], value])));
+  if (Object.values(results).includes(false)) throw new Error('Azure DevOps did not accept every change. Check the fields before saving.');
+}
+
+const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !EDITOR_TAG.test(stored.replace(MARKDOWN_CODE, ''));
+
+// Markdown is sent as it is: reading it as HTML would drop text such as <tenant-id>.
+const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToText(stored));
+
+/** Code spans show their text literally, so escaping there would become visible. */
+function escapeMarkdown(text: string): string {
+  const codes = text.match(CERTAIN_CODE) ?? [];
+  return text.split(CERTAIN_CODE).map((part, index) => escapeHtml(part) + (codes[index] ?? '')).join('');
+}
+
+function format(item: OpenWorkItem, field: TextField, text: string): string {
+  if (field === 'title') return text.replace(/\s+/g, ' ').trim();
+  return isMarkdown(item.stored[field] ?? '') ? escapeMarkdown(text) : textToHtml(text);
 }

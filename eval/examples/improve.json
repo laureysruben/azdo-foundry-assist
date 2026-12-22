@@ -1,0 +1,22 @@
+{
+  "kind": "workItem",
+  "name": "Improve keeps numbers and adds no requirements",
+  "feature": "improve",
+  "workItem": {
+    "type": "Bug",
+    "title": "upload broken",
+    "description": "",
+    "reproSteps": "upload file bigger then 25 MB in chrome, get error 413, smaller works"
+  },
+  "expect": {
+    "include": [
+      "25 ?MB",
+      "413"
+    ],
+    "exclude": [
+      "firefox",
+      "safari"
+    ],
+    "minItems": 1
+  }
+}

@@ -1,64 +1,92 @@
-import type { StreamEvent } from '@assist/shared';
+import type { AssistReply, Feedback, Usage, WorkItemFeature } from '@assist/shared';
+import { el, messageOf } from './dom';
+import { VIEWS, type Actions } from './views';
+import type { OpenWorkItem } from './workItem';
 
-type Summarize = (signal: AbortSignal) => AsyncIterable<StreamEvent>;
-type DoneEvent = Extract<StreamEvent, { type: 'done' }>;
+const BUTTONS: Readonly<Record<WorkItemFeature, string>> = {
+  summary: 'Summarize',
+  improve: 'Improve',
+  criteria: 'Acceptance criteria',
+  children: 'Child items',
+  tests: 'Test cases',
+  gaps: 'Find gaps',
+};
 
+interface PanelOptions {
+  readonly readItem: () => Promise<OpenWorkItem>;
+  readonly ask: <F extends WorkItemFeature>(feature: F, item: OpenWorkItem, signal: AbortSignal) => Promise<AssistReply<F>>;
+  readonly actions: Actions;
+}
 export interface Panel {
-  /** Clears the panel and stops a running summary, for when another work item opens. */
+  /** Clears the panel and drops a running request, for when another work item opens. */
   reset(): void;
 }
 
-export function createPanel(root: HTMLElement, summarize: Summarize): Panel {
-  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Summarize' });
-  const output = document.createElement('p');
-  output.dataset.output = '';
-  const status = document.createElement('p');
-  status.setAttribute('role', 'status');
-  root.replaceChildren(button, output, status);
-
+export function createPanel(root: HTMLElement, { readItem, ask, actions }: PanelOptions): Panel {
+  const status = el('p', { role: 'status' });
+  const output = el('div', { className: 'output' });
   let current: AbortController | null = null;
 
-  const show = (text: string, message: string, busy: boolean) => {
-    output.textContent = text;
-    status.textContent = message;
-    button.disabled = busy;
-  };
-
-  const run = async () => {
-    const abort = new AbortController();
-    current = abort;
-    let text = '';
-    show(text, 'Summarizing…', true);
+  const run = async <F extends WorkItemFeature>(feature: F) => {
+    current?.abort();
+    const { signal } = (current = new AbortController());
+    setBusy(true);
+    output.replaceChildren();
+    status.textContent = 'Working…';
     try {
-      for await (const event of summarize(abort.signal)) {
-        if (abort.signal.aborted) return;
-        if (event.type === 'delta') {
-          text += event.text;
-          show(text, 'Summarizing…', true);
-        } else if (event.type === 'done') {
-          show(text, describeResult(event), false);
-        }
-      }
+      const item = await readItem();
+      const { result, usage } = await ask(feature, item, signal);
+      // Suggestions only count as shown once they are on screen.
+      const waiting: Feedback[] = [];
+      let track: Actions['track'] = (feedback) => { waiting.push(feedback); };
+      const view = await VIEWS[feature](result, item, { ...lockedActions, track: (feedback) => track(feedback) });
+      if (signal.aborted) return;
+      output.replaceChildren(...view);
+      track = actions.track;
+      waiting.forEach((feedback) => actions.track(feedback));
+      status.textContent = describeUsage(usage);
     } catch (error) {
-      if (!abort.signal.aborted) show(text, error instanceof Error ? error.message : 'Something went wrong.', false);
+      if (!signal.aborted) status.textContent = messageOf(error);
+    } finally {
+      if (!signal.aborted) setBusy(false);
     }
   };
 
-  button.addEventListener('click', () => void run());
+  const buttons = (Object.keys(BUTTONS) as WorkItemFeature[]).map((feature) => {
+    const button = el('button', { type: 'button' }, BUTTONS[feature]);
+    button.addEventListener('click', () => void run(feature));
+    return button;
+  });
+  const setBusy = (busy: boolean) => buttons.forEach((button) => { button.disabled = busy; });
+  // A new request would clear the list while items are still being created, and offer the same ones again.
+  const locked = <A extends unknown[], R>(action: (...parameters: A) => Promise<R>) => async (...parameters: A): Promise<R> => {
+    setBusy(true);
+    try {
+      return await action(...parameters);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const lockedActions: Actions = {
+    ...actions,
+    changeFields: locked(actions.changeFields),
+    addCriteria: locked(actions.addCriteria),
+    createChild: locked(actions.createChild),
+    createTestCase: locked(actions.createTestCase),
+  };
+  root.replaceChildren(el('div', { className: 'toolbar' }, ...buttons), status, output);
 
   return {
     reset() {
       current?.abort();
-      show('', '', false);
+      output.replaceChildren();
+      status.textContent = '';
+      setBusy(false);
     },
   };
 }
 
-function describeResult({ usage, truncated }: DoneEvent): string {
-  const notes = [
-    'AI-generated. Check before relying on it.',
-    ...(truncated ? ['The summary was cut off.'] : []),
-    ...(usage ? [`Tokens: ${usage.inputTokens} in, ${usage.outputTokens} out.`] : []),
-  ];
-  return notes.join(' ');
+function describeUsage(usage: Usage | null): string {
+  const tokens = usage ? ` Tokens: ${usage.inputTokens} in, ${usage.outputTokens} out.` : '';
+  return `AI-generated. Check before relying on it.${tokens}`;
 }
