@@ -1,5 +1,7 @@
 # Azure DevOps + Foundry assistant: plan
 
+The next steps, from 0.4 to 1.0, are in [PLAN-1.0.md](PLAN-1.0.md).
+
 Working name: `azdo-foundry-assist` (pick the product name before any public listing).
 
 ## Decisions
