@@ -9,10 +9,20 @@ const valid = {
 };
 
 test('reads a valid configuration', () => {
-  expect(loadConfig(valid)).toEqual({
-    organization: 'our-org', foundryEndpoint: valid.FOUNDRY_ENDPOINT, foundryDeployment: 'my-model', managedIdentityClientId: undefined,
-    storageAccountName: 'stassist', dailySummaryLimit: 50,
+  const config = loadConfig(valid);
+  expect(config).toMatchObject({
+    organization: 'our-org', foundryEndpoint: valid.FOUNDRY_ENDPOINT, storageAccountName: 'stassist', dailySummaryLimit: 50, modelPrices: {},
   });
+  expect(config.deploymentFor('summary')).toBe('my-model');
+});
+
+test('lets one feature use another model', () => {
+  expect(loadConfig({ ...valid, FOUNDRY_DEPLOYMENT_SUMMARY: 'small' }).deploymentFor('summary')).toBe('small');
+  expect(loadConfig({ ...valid, FOUNDRY_DEPLOYMENT_SUMMARY: '' }).deploymentFor('summary')).toBe('my-model');
+});
+
+test('reads model prices', () => {
+  expect(loadConfig({ ...valid, MODEL_PRICES: '{"m":{"input":1,"output":2}}' }).modelPrices).toEqual({ m: { input: 1, output: 2 } });
 });
 
 test('reads a custom daily limit', () => {
@@ -20,6 +30,8 @@ test('reads a custom daily limit', () => {
 });
 
 test.each([
+  ['prices that are not JSON', { ...valid, MODEL_PRICES: 'cheap' }, 'MODEL_PRICES'],
+  ['a negative price', { ...valid, MODEL_PRICES: '{"m":{"input":-1,"output":2}}' }, 'MODEL_PRICES'],
   ['a missing storage account', { ...valid, AzureWebJobsStorage__accountName: undefined }, 'AzureWebJobsStorage__accountName'],
   ['a daily limit of zero', { ...valid, DAILY_SUMMARY_LIMIT: '0' }, 'DAILY_SUMMARY_LIMIT'],
   ['a daily limit that is not a number', { ...valid, DAILY_SUMMARY_LIMIT: 'many' }, 'DAILY_SUMMARY_LIMIT'],

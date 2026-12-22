@@ -23,7 +23,7 @@ Working name: `azdo-foundry-assist` (pick the product name before any public lis
 ## Architecture
 
     Extension UI (React) --user's Azure DevOps token--> Azure Function --managed identity--> Foundry
-    PR review pipeline task --Azure service connection--> Foundry
+    PR review pipeline task --pipeline's own token--> Azure Function --managed identity--> Foundry
 
 - The extension stores only the backend URL and preferences. No keys: collection-level
   extension data is readable by every user of the extension.
@@ -95,9 +95,13 @@ Also learned:
 If question 1 fails, use `getAppToken()` for the team version and revisit before going public.
 
 ## Phase 1: team setup
-- Settings page: backend URL, model per feature, "Test connection"
-- Daily limit per user (done in 0.0.2); token use and estimated cost per feature
-- Logs contain metadata only, never work item text or code
+- [x] Settings page: "Test connection", the model per feature, token use and estimated cost
+- [x] Model per feature, as Function App settings
+- [x] Daily limit per user
+- [x] Logs contain metadata only, never work item text or code
+
+Changed from the first plan: the backend URL and models are not editable on the settings page.
+Extension storage is not admin-only, so any member could redirect everyone's tokens.
 
 ## Phase 2: backlog
 - Improve a work item, with a field-by-field comparison before saving

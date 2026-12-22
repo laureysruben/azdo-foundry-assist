@@ -1,0 +1,69 @@
+import { FEATURES, type Feature, type StatusResponse } from '@assist/shared';
+import type { UseDailyLimit } from './dailyLimit';
+import type { StreamText } from './foundry';
+import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
+import type { UsageLog } from './usage';
+
+const CHECK_TIMEOUT_MS = 30_000;
+const CHECK_PROMPT = { instructions: 'Reply with the word OK.', input: 'Connection test' };
+
+interface StatusDependencies {
+  readonly verifyCaller: VerifyCaller;
+  readonly useDailyLimit: UseDailyLimit;
+  readonly organization: string;
+  readonly deploymentFor: (feature: Feature) => string;
+  readonly streamTextFor: (deployment: string) => StreamText;
+  readonly log: Log;
+}
+
+/** Sends one tiny request to every model in use. It counts as one request for the daily limit. */
+export function createStatusHandler(dependencies: StatusDependencies) {
+  const { verifyCaller, useDailyLimit, organization, deploymentFor, streamTextFor, log } = dependencies;
+
+  const isWorking = async (deployment: string): Promise<boolean> => {
+    try {
+      for await (const event of streamTextFor(deployment)(CHECK_PROMPT, AbortSignal.timeout(CHECK_TIMEOUT_MS))) {
+        if (event.type === 'done') return true;
+      }
+      return false;
+    } catch (error) {
+      log('error', 'Model check failed', { deployment, ...describeError(error) });
+      return false;
+    }
+  };
+
+  return forMembers(verifyCaller, async (_request, userId) => {
+    try {
+      if (!(await useDailyLimit(userId))) return failure(429, 'You reached the daily limit.');
+    } catch (error) {
+      log('error', 'Daily limit check failed', { userId, ...describeError(error) });
+      return failure(503, 'The daily limit could not be checked. Try again shortly.');
+    }
+    const deployments = [...new Set(FEATURES.map(deploymentFor))];
+    const models = await Promise.all(
+      deployments.map(async (deployment) => ({
+        deployment,
+        features: FEATURES.filter((feature) => deploymentFor(feature) === deployment),
+        ok: await isWorking(deployment),
+      })),
+    );
+    return success({ organization, models } satisfies StatusResponse);
+  });
+}
+
+interface UsageDependencies {
+  readonly verifyCaller: VerifyCaller;
+  readonly usageLog: UsageLog;
+  readonly log: Log;
+}
+
+export function createUsageHandler({ verifyCaller, usageLog, log }: UsageDependencies) {
+  return forMembers(verifyCaller, async (_request, userId) => {
+    try {
+      return success(await usageLog.report());
+    } catch (error) {
+      log('error', 'Usage report failed', { userId, ...describeError(error) });
+      return failure(503, 'Usage could not be read. Try again shortly.');
+    }
+  });
+}

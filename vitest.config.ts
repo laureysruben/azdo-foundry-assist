@@ -6,7 +6,7 @@ export default defineConfig({
     coverage: {
       include: ['shared/src/**', 'api/src/**', 'extension/src/**'],
       // Entry points only wire the platform SDKs together; they are checked by building and by the live test.
-      exclude: ['api/src/index.ts', 'extension/src/main.ts'],
+      exclude: ['api/src/index.ts', 'extension/src/main.ts', 'extension/src/settings.ts', 'extension/src/startPage.ts'],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 },
     },
   },

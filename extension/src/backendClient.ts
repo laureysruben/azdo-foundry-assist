@@ -16,9 +16,12 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   429: 'You reached the daily limit for AI summaries. It resets at midnight UTC.',
 };
 
+export const UNREACHABLE = 'Could not reach the assistant. Check your connection or ask an admin.';
+export const explainStatus = (status: number): string => STATUS_MESSAGES[status] ?? TRY_AGAIN;
+
 export async function* requestSummary(options: SummaryRequestOptions): AsyncGenerator<StreamEvent> {
   const response = await post(options);
-  if (!response.ok || !response.body) throw new Error(STATUS_MESSAGES[response.status] ?? TRY_AGAIN);
+  if (!response.ok || !response.body) throw new Error(explainStatus(response.status));
 
   for await (const line of readLines(response.body)) {
     const event = parseEvent(line);
@@ -38,7 +41,7 @@ async function post({ backendUrl, token, workItem, signal, fetchFn = fetch }: Su
       ...(signal ? { signal } : {}),
     });
   } catch (error) {
-    throw new Error('Could not reach the assistant. Check your connection or ask an admin.', { cause: error });
+    throw new Error(UNREACHABLE, { cause: error });
   }
 }
 

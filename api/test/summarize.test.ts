@@ -32,13 +32,14 @@ async function setup(replies: Record<string, Reply>, caller: Awaited<ReturnType<
   const client = new OpenAI({ baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1/`, apiKey: 'test', maxRetries: 0 });
   const verifyCaller = vi.fn(async (_token: string) => caller);
   const log = vi.fn();
-  const handler = createSummarizeHandler({ verifyCaller, useDailyLimit, streamText: createTextStreamer({ client, deployment: 'my-model' }), log });
+  const recordUsage = vi.fn(async (_usage: unknown) => undefined as void);
+  const handler = createSummarizeHandler({ verifyCaller, useDailyLimit, streamText: createTextStreamer({ client, deployment: 'my-model' }), recordUsage, log });
   const send = async (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) => {
     const init = await handler(new Request('http://localhost/api/summarize', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }));
     const text = await new Response(init.body as BodyInit).text();
     return { status: init.status, text, events: () => text.trim().split('\n').map((l) => JSON.parse(l)) };
   };
-  return { calls, verifyCaller, log, send };
+  return { calls, verifyCaller, log, recordUsage, send };
 }
 
 const workItem = { title: 'Login fails', description: 'SECRET-DETAIL users see an error' };
@@ -60,6 +61,14 @@ describe('POST /api/summarize', () => {
     ]);
     expect(verifyCaller).toHaveBeenCalledWith('user-token');
     expect(calls[0]!.body).toMatchObject({ model: 'my-model', stream: true, store: false });
+  });
+
+  test('records token usage, and still answers when that fails', async () => {
+    const { send, recordUsage, log } = await setup({ '/responses': responsesOk });
+    recordUsage.mockRejectedValueOnce(new Error('storage down'));
+    expect((await send(workItem)).events().at(-1)).toMatchObject({ type: 'done' });
+    expect(recordUsage).toHaveBeenCalledWith({ inputTokens: 50, outputTokens: 7 });
+    expect(log).toHaveBeenCalledWith('error', 'Usage was not recorded', expect.anything());
   });
 
   test('keeps work item text out of the instructions', async () => {

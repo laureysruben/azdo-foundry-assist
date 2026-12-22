@@ -1,0 +1,97 @@
+import { RestError, type TableClient } from '@azure/data-tables';
+
+const MAX_ATTEMPTS = 8;
+const MAX_BACKOFF_MS = 40;
+const NOT_FOUND = 404;
+const ALREADY_EXISTS = 409;
+const CHANGED_MEANWHILE = 412;
+
+export type CounterTable = Pick<TableClient, 'createTable' | 'getEntity' | 'createEntity' | 'updateEntity' | 'listEntities'>;
+export type Counts = Readonly<Record<string, number>>;
+
+export interface CounterKey {
+  readonly partitionKey: string;
+  readonly rowKey: string;
+}
+export interface CounterRow extends CounterKey {
+  readonly counts: Counts;
+}
+
+export interface Counters {
+  /** Adds the amounts. Resolves to false, without adding, when `allow` refuses the current counts. */
+  add(key: CounterKey, amounts: Counts, allow?: (current: Counts) => boolean): Promise<boolean>;
+  listSince(partitionKey: string): Promise<readonly CounterRow[]>;
+}
+
+/** Counters in Table storage. Etags keep simultaneous additions correct across instances. */
+export function createCounters(table: CounterTable): Counters {
+  let tableReady: Promise<void> | null = null;
+  const ensureTable = () => {
+    tableReady ??= table.createTable().catch((error: unknown) => {
+      tableReady = null; // try again on the next request
+      throw error;
+    });
+    return tableReady;
+  };
+
+  return {
+    async add(key, amounts, allow = () => true) {
+      await ensureTable();
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        const current = await read(table, key);
+        if (!allow(current?.counts ?? {})) return false;
+        if (await save(table, key, addCounts(current?.counts ?? {}, amounts), current?.etag)) return true;
+        await pause(Math.random() * MAX_BACKOFF_MS);
+      }
+      throw new Error('The counter kept changing');
+    },
+    async listSince(partitionKey) {
+      await ensureTable();
+      const rows: CounterRow[] = [];
+      // partitionKey is a date made by our own code, never user input.
+      for await (const entity of table.listEntities({ queryOptions: { filter: `PartitionKey ge '${partitionKey}'` } })) {
+        rows.push({ partitionKey: entity.partitionKey ?? '', rowKey: entity.rowKey ?? '', counts: numbersOf(entity) });
+      }
+      return rows;
+    },
+  };
+}
+
+export const toDayKey = (date: Date): string => date.toISOString().slice(0, 10);
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function numbersOf(entity: object): Counts {
+  return Object.fromEntries(Object.entries(entity).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
+}
+
+function addCounts(current: Counts, amounts: Counts): Counts {
+  const names = [...new Set([...Object.keys(current), ...Object.keys(amounts)])];
+  return Object.fromEntries(names.map((name) => [name, (current[name] ?? 0) + (amounts[name] ?? 0)]));
+}
+
+async function read(table: CounterTable, { partitionKey, rowKey }: CounterKey) {
+  try {
+    const entity = await table.getEntity(partitionKey, rowKey);
+    return { counts: numbersOf(entity), etag: entity.etag };
+  } catch (error) {
+    if (hasStatus(error, NOT_FOUND)) return null;
+    throw error;
+  }
+}
+
+/** Resolves to false when another request changed the counter first. */
+async function save(table: CounterTable, key: CounterKey, counts: Counts, etag: string | undefined): Promise<boolean> {
+  try {
+    if (etag) await table.updateEntity({ ...counts, ...key }, 'Replace', { etag });
+    else await table.createEntity({ ...counts, ...key });
+    return true;
+  } catch (error) {
+    if (hasStatus(error, ALREADY_EXISTS) || hasStatus(error, CHANGED_MEANWHILE)) return false;
+    throw error;
+  }
+}
+
+function hasStatus(error: unknown, status: number): boolean {
+  return error instanceof RestError && error.statusCode === status;
+}

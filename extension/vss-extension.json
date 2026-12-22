@@ -2,21 +2,53 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "name": "Foundry Assist (preview)",
   "description": "Summarizes work items with your own Microsoft Foundry model.",
   "public": false,
-  "categories": ["Azure Boards"],
-  "targets": [{ "id": "Microsoft.VisualStudio.Services.Cloud" }],
-  "scopes": ["vso.work"],
-  "files": [{ "path": "dist", "addressable": true }],
+  "categories": [
+    "Azure Boards"
+  ],
+  "targets": [
+    {
+      "id": "Microsoft.VisualStudio.Services.Cloud"
+    }
+  ],
+  "scopes": [
+    "vso.work"
+  ],
+  "files": [
+    {
+      "path": "dist",
+      "addressable": true
+    }
+  ],
   "contributions": [
     {
       "id": "work-item-summary",
       "type": "ms.vss-work-web.work-item-form-group",
       "description": "Summarizes the open work item",
-      "targets": ["ms.vss-work-web.work-item-form"],
-      "properties": { "name": "AI summary", "uri": "dist/summary.html", "height": 220 }
+      "targets": [
+        "ms.vss-work-web.work-item-form"
+      ],
+      "properties": {
+        "name": "AI summary",
+        "uri": "dist/summary.html",
+        "height": 220
+      }
+    },
+    {
+      "id": "settings-hub",
+      "type": "ms.vss-web.hub",
+      "description": "Connection test and usage",
+      "targets": [
+        "ms.vss-web.collection-admin-hub-group"
+      ],
+      "properties": {
+        "name": "Foundry Assist",
+        "uri": "dist/settings.html",
+        "order": 100
+      }
     }
   ]
 }

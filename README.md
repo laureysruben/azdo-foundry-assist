@@ -160,6 +160,20 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
 window, and repeat steps 4, 5 and 6. Update the backend before the extension.
 
+## Settings
+
+Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use
+per feature. Change these app settings on the Function App:
+
+| Setting | Meaning |
+|---|---|
+| `FOUNDRY_DEPLOYMENT` | The default model deployment |
+| `FOUNDRY_DEPLOYMENT_SUMMARY` | Another deployment for summaries only |
+| `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
+| `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
+
+Creating the backend again with the Bicep template replaces settings you changed by hand.
+
 ## Security notes
 
 - The backend asks Azure DevOps who owns each token. A 200 answer is not enough: organizations
@@ -169,6 +183,8 @@ window, and repeat steps 4, 5 and 6. Update the backend before the extension.
   `dailySummaryLimit` when you create the backend, or with the `DAILY_SUMMARY_LIMIT` app setting.
 - The storage account holds one row per person per day: their Azure DevOps user ID and a count.
   If the count cannot be checked, requests are refused.
+- The backend address is fixed when the extension is built. Extension settings can be changed by
+  ordinary members, who could otherwise send everyone's sign-in tokens to their own server.
 - Work item text and model output are never logged, and Foundry is told not to store responses.
 
 ## Known limits

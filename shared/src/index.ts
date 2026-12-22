@@ -19,3 +19,4 @@ export const streamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('error'), message: z.string() }),
 ]);
 export type StreamEvent = z.infer<typeof streamEventSchema>;
+export * from './admin';

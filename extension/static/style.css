@@ -1,0 +1,12 @@
+body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; color: var(--text-primary-color, #212121); }
+body.page { padding: 24px 32px; max-width: 900px; }
+h1 { margin: 0 0 16px; font-size: 21px; }
+h2 { margin: 24px 0 8px; font-size: 17px; }
+button { padding: 6px 12px; border: 0; border-radius: 2px; font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--communication-background, #0078d4); color: var(--text-on-communication-background, #fff); }
+button:disabled { opacity: 0.6; cursor: default; }
+button:focus-visible { outline: 2px solid var(--text-primary-color, #212121); outline-offset: 2px; }
+p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+[role="status"] { font-size: 12px; color: var(--text-secondary-color, #595959); }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 6px 12px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--palette-black-alpha-10, #ddd); }
