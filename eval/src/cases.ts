@@ -33,7 +33,7 @@ export interface CaseResult {
 /** Asks the model with the same prompts as the backend, and checks the answer against fixed rules. */
 export async function runCase(testCase: EvaluationCase, ask: AskModel): Promise<CaseResult> {
   const isReview = testCase.kind === 'review';
-  const prompt = isReview ? buildReviewPrompt(testCase.review) : buildPrompt(testCase.feature, testCase.workItem);
+  const prompt = isReview ? buildReviewPrompt({ mode: 'finish', review: testCase.review, steps: [], findings: [] }) : buildPrompt(testCase.feature, testCase.workItem);
   const schema: z.ZodType = isReview ? reviewResultSchema : RESULT_SCHEMAS[testCase.feature];
   try {
     const { text, truncated, usage } = await ask(prompt, AbortSignal.timeout(TIMEOUT_MS));
@@ -64,6 +64,6 @@ function check(answer: unknown, expected: z.infer<typeof expectSchema>): string[
   ];
 }
 
-/** Everything the answer lists: criteria, child items, comments and so on. */
+/** Everything the answer lists: acceptance criteria, child items, comments and so on. */
 const countItems = (answer: unknown): number =>
   Object.values(answer as Record<string, unknown>).reduce<number>((sum, value) => sum + (Array.isArray(value) ? value.length : 0), 0);

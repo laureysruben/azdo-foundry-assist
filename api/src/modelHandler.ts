@@ -21,6 +21,7 @@ export interface ModelDependencies {
 interface Job {
   readonly feature: Feature;
   readonly projectId: string;
+  readonly isFollowUp?: boolean;
   readonly prompt: Prompt;
   readonly resultSchema: z.ZodType;
 }
@@ -42,7 +43,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     if (body.length > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
     const job = endpoint.prepare(parseJson(body));
     if (!job) return failure(400, endpoint.invalid);
-    const { feature, projectId, prompt, resultSchema } = job;
+    const { feature, projectId, isFollowUp, prompt, resultSchema } = job;
 
     let decision: Decision;
     try {
@@ -59,7 +60,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     const { deployment, dailyLimit } = decision;
 
     try {
-      if (!(await useDailyLimit(userId, dailyLimit))) return failure(429, 'You reached the daily limit.');
+      if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
       log('error', 'Daily limit check failed', { userId, ...describeError(error) });
       return failure(503, 'The daily limit could not be checked. Try again shortly.');

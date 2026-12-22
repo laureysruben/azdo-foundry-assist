@@ -100,6 +100,12 @@ and a project that is off refuses both the panel and the pipeline.
 
 ## 0.6 Reviews that know the repository
 
+**Status:** built. Different from this plan:
+- The model asks for lookups in its normal structured answer, so every model that supports structured outputs works.
+- No lookup for the history of a file: the pipeline checks out only the last commit, to stay fast.
+- After a push, whole files that changed since the last review are reviewed again, not only the new lines.
+- The comparison on ten of our own pull requests still has to be done, with `npm run review-local`.
+
 Today the model gets only the changed lines. It cannot see who calls a changed function, whether a
 helper already exists, or what the project's conventions are.
 

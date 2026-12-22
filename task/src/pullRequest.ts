@@ -1,3 +1,4 @@
+import { fieldToText, type ReviewContext } from '@assist/shared';
 import { z } from 'zod';
 import type { Environment } from './environment';
 
@@ -10,6 +11,10 @@ export const SUMMARY_KEY = 'summary';
 const ACTIVE = 1;
 const CLOSED = 4;
 const TEXT_COMMENT = 1;
+const MAX_WORK_ITEMS = 5;
+const MAX_FIELD_LENGTH = 4_000;
+const MAX_TITLE_LENGTH = 1_000;
+const WORK_ITEM_FIELDS = ['System.WorkItemType', 'System.Title', 'System.Description', 'Microsoft.VSTS.TCM.ReproSteps', 'Microsoft.VSTS.Common.AcceptanceCriteria'];
 
 const commit = z.object({ commitId: z.string() });
 const pullRequestSchema = z.object({
@@ -43,6 +48,9 @@ const threadsSchema = z.object({
   ),
 });
 
+const workItemLinksSchema = z.object({ value: z.array(z.object({ id: z.coerce.number().int() })) });
+const workItemsSchema = z.object({ value: z.array(z.object({ id: z.number(), fields: z.record(z.string(), z.unknown()) }).nullable()) });
+
 export interface Change {
   readonly path: string;
   readonly originalPath: string;
@@ -61,7 +69,8 @@ export type PullRequestClient = ReturnType<typeof createPullRequestClient>;
 
 export function createPullRequestClient(environment: Environment, fetchFn: typeof fetch = fetch) {
   const { collectionUrl, projectId, repositoryId, pullRequestId, token } = environment;
-  const repository = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(projectId)}/_apis/git/repositories/${encodeURIComponent(repositoryId)}`;
+  const project = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(projectId)}/_apis`;
+  const repository = `${project}/git/repositories/${encodeURIComponent(repositoryId)}`;
   const pullRequest = `${repository}/pullRequests/${pullRequestId}`;
 
   const send = async (url: string, query: Record<string, string> = {}, init: RequestInit = {}): Promise<Response> => {
@@ -72,7 +81,7 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (response.status === 403) throw new Error('The build identity may not do this. Give it "Contribute to pull requests" on the repository.');
+    if (response.status === 403) throw new Error('The build account may not do this. Give it "Contribute to pull requests" on the repository.');
     if (!response.ok && response.status !== 404) throw new Error(`Azure DevOps answered ${response.status}`);
     return response;
   };
@@ -98,17 +107,32 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
         iterationId: latest.id,
         sourceCommit: latest.sourceRefCommit.commitId,
         baseCommit: latest.commonRefCommit.commitId,
+        iterations: iterations.value.map(({ id, sourceRefCommit }) => ({ id, sourceCommit: sourceRefCommit.commitId })),
       };
     },
 
-    /** Files that exist after the change. Deleted files have nothing to comment on. */
-    async getChanges(iterationId: number): Promise<readonly Change[]> {
+    /** The work items that the pull request is linked to. */
+    async getWorkItems(): Promise<ReviewContext['workItems']> {
+      const { value: links } = await get(`${pullRequest}/workitems`, workItemLinksSchema);
+      if (links.length === 0) return [];
+      const ids = links.slice(0, MAX_WORK_ITEMS).map(({ id }) => id).join(',');
+      const { value } = await get(`${project}/wit/workitems`, workItemsSchema, { ids, fields: WORK_ITEM_FIELDS.join(','), errorPolicy: 'omit' });
+      return value.flatMap((item) => {
+        if (!item) return [];
+        const [type, title, description, reproSteps, acceptanceCriteria] = WORK_ITEM_FIELDS.map((name) => fieldToText(item.fields[name], MAX_FIELD_LENGTH));
+        return [{ id: item.id, type: type ?? '', title: (title ?? '').slice(0, MAX_TITLE_LENGTH), description: description || reproSteps || '', acceptanceCriteria: acceptanceCriteria ?? '' }];
+      });
+    },
+
+    /** Files that exist after the change. Deleted files have nothing to comment on. With "since", only what changed after that iteration. */
+    async getChanges(iterationId: number, since?: number): Promise<readonly Change[]> {
       const entries: z.infer<typeof changesSchema>['changeEntries'] = [];
-      let page: Record<string, string> | null = {};
+      const compareTo: Record<string, string> = since === undefined ? {} : { $compareTo: String(since) };
+      let page: Record<string, string> | null = compareTo;
       while (page) {
         const { changeEntries, nextSkip, nextTop }: z.infer<typeof changesSchema> = await get(`${pullRequest}/iterations/${iterationId}/changes`, changesSchema, page);
         entries.push(...changeEntries);
-        page = nextTop ? { $skip: String(nextSkip ?? 0), $top: String(nextTop) } : null;
+        page = nextTop ? { ...compareTo, $skip: String(nextSkip ?? 0), $top: String(nextTop) } : null;
       }
       return entries.flatMap(({ item, changeType, originalPath, changeTrackingId }) => {
         const kinds = changeType.toLowerCase().split(/,\s*/);

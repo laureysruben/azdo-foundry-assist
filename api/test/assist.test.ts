@@ -66,7 +66,7 @@ describe('POST /api/assist', () => {
     const { send, calls } = await setup({ '/responses': responses(JSON.stringify(answer)) }, { authorize, useDailyLimit });
     await send(summary);
     expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId);
-    expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3);
+    expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3, undefined);
     expect(calls[0]!.body.model).toBe('other-model');
   });
 

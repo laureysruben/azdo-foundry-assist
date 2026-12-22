@@ -6,7 +6,8 @@ import { createStatusHandler, createUsageHandler } from './admin';
 import { createAssistHandler } from './assist';
 import { loadConfig } from './config';
 import { createCounters } from './counters';
-import { createDailyLimit } from './dailyLimit';
+import { MAX_REVIEW_CALLS } from '@assist/shared';
+import { createDailyLimit, createReviewLimit } from './dailyLimit';
 import { createDirectory } from './directory';
 import { createFeedbackHandler, reportOutcomes } from './feedback';
 import { createModel } from './foundry';
@@ -47,7 +48,11 @@ const common = {
   verifyCaller: (token: string) => verifyCaller({ token, organization: config.organization }),
   useDailyLimit: createDailyLimit({ counters: limits }),
 };
-const useReviewLimit = createDailyLimit({ counters: limits, prefix: 'review-' });
+const useReviewLimit = createReviewLimit(
+  createDailyLimit({ counters: limits, prefix: 'review-' }),
+  createDailyLimit({ counters: limits, prefix: 'reviewcall-' }),
+  MAX_REVIEW_CALLS,
+);
 const logTo =
   (context: InvocationContext): Log =>
   (level, message, details) =>
@@ -72,6 +77,7 @@ app.http('assist', {
 
 // Pipelines share one identity per project, so reviews have their own limit.
 app.http('review', {
+  route: 'review/step',
   methods: ['POST'],
   authLevel: 'anonymous',
   handler: (request, context) => createReviewHandler({ ...modelDependencies(context), useDailyLimit: useReviewLimit })(request),

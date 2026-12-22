@@ -207,7 +207,8 @@ Creating the backend again with the Bicep template replaces settings you changed
    pool:
      vmImage: ubuntu-latest
    steps:
-     - checkout: none
+     - checkout: self
+       fetchDepth: 1
      - task: FoundryReview@0
    ```
 
@@ -215,16 +216,25 @@ Creating the backend again with the Bicep template replaces settings you changed
    **Contribute to pull requests**.
 3. Branch policies of the main branch > Build validation: add the pipeline as an **optional** check.
 
-The task comments on at most 10 lines per run and keeps one summary up to date. It does not repeat its
-comments, skips drafts, and never fails the build. Optional settings go in `.foundry-review.json` in the
+The model sees the changed lines, the linked work items, and `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and
+`README.md` from the target branch. It can also list folders, search and read files in the checked-out code, to find
+for example callers that the change breaks. It then checks its own findings a second time and drops the ones it
+cannot prove. With `checkout: none` it reviews only the changed lines.
+
+The task comments on at most 10 lines per run and keeps one summary up to date, with the acceptance criteria that are
+covered and the tokens used. It does not repeat its comments, skips drafts, and never fails the build. After a new push it
+reviews only the files that changed since its last review. Optional settings go in `.foundry-review.json` in the
 root of the **target** branch. A change to it therefore only counts after it is merged:
 
 ```json
-{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5 }
+{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5, "maxLookups": 12 }
 ```
 
+`maxLookups` is the number of rounds in which the model can look something up, at most 12. More rounds find more and cost
+more; 0 reviews only the changed lines.
+
 Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
-The changed code of other files is, so exclude folders that your team may not share with the model.
+Other files in the repository can be, not only changed ones, so exclude folders that your team may not share with the model.
 
 People who can change `foundry-review.yml` in a pull request also control what that build does, like with
 any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
@@ -246,6 +256,13 @@ npm.cmd run evaluate -w eval
 
 Add your own cases as JSON files in `eval/cases`, in the format of `eval/examples`. Git ignores that
 folder, so real work items stay on your computer. Add `-- --verbose` to see the answers.
+
+Compare review settings or models on past pull requests, without posting anything. Give a local clone, the target
+and the source, once with and once without `--diff-only`:
+
+```bash
+npm run review-local -w eval -- ../my-repository <target-commit> <source-commit>
+```
 
 The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve
 useful ones as **Resolved** and others as **Won't fix**, then count them with:

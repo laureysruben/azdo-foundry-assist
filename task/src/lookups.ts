@@ -1,0 +1,84 @@
+import { MAX_LOOKUP_LENGTH, type Lookup } from '@assist/shared';
+import { readBlob } from './git';
+import type { Repository } from './repositories';
+
+const MAX_FILE_BYTES = 1_000_000;
+const MAX_LINES = 400;
+const MAX_LINE_LENGTH = 300;
+const MAX_MATCHES = 60;
+const MAX_MATCH_LENGTH = 120; // so that all matches and their count fit in one answer
+const MAX_ENTRIES = 300;
+const NO_MATCHES = 1;
+
+export type RunLookup = (lookup: Lookup) => Promise<string>;
+
+/** Looks only in commits, never at files on disk, so links cannot lead outside a repository. Never runs any code from it. */
+export function createLookups(repositories: readonly Repository[]): RunLookup {
+  return async (lookup) => {
+    const wanted = lookup.repository.toLowerCase();
+    const repository = wanted === '' ? repositories[0] : repositories.find(({ name }) => name.toLowerCase() === wanted);
+    if (!repository) return `Unknown repository. Choose one of: ${repositories.map(({ name }) => name).join(', ')}`;
+    const path = cleanPath(lookup.path);
+    if (path === null) return 'This path is not valid.';
+    if (path !== '' && repository.isExcluded(path)) return 'This path is excluded from reviews.';
+    try {
+      return shorten(await TOOLS[lookup.tool](repository, path, lookup));
+    } catch {
+      return 'This lookup failed. Try a smaller one.'; // for example when a search takes too long
+    }
+  };
+}
+
+type Tool = (repository: Repository, path: string, lookup: Lookup) => Promise<string>;
+const TOOLS: Readonly<Record<Lookup['tool'], Tool>> = {
+  async list({ git, commit, isExcluded }, path) {
+    const { code, output } = await git('ls-tree', '-z', commit, ...(path ? ['--', `${path}/`] : []));
+    const entries = output.toString('utf8').split('\0').filter(Boolean).flatMap((entry) => {
+      const [details = '', name = ''] = entry.split('\t');
+      return isExcluded(name) ? [] : [details.includes(' tree ') ? `${name}/` : name];
+    });
+    if (code !== 0 || entries.length === 0) return 'Nothing found at this path.';
+    return withRest(entries, MAX_ENTRIES, 'entries');
+  },
+
+  async search({ git, commit, isExcluded }, path, { query }) {
+    if (query.trim() === '' || /[\n\0]/.test(query)) return 'Give one line of text to search for.';
+    const { code, output, truncated } = await git('grep', '-z', '-n', '-I', '-F', '-e', query, commit, ...(path ? ['--', path] : []));
+    if (code > NO_MATCHES) return 'This search failed.';
+    // Each line is "<commit>:<path>\0<line number>\0<text>".
+    const matches = output.toString('utf8').split('\n').flatMap((line) => {
+      const [file = '', number, text] = line.split('\0');
+      const name = file.slice(commit.length + 1);
+      return number === undefined || text === undefined || isExcluded(name) ? [] : [`${name}:${number}: ${cut(text.trim(), MAX_MATCH_LENGTH)}`];
+    });
+    if (matches.length === 0) return 'No matches.';
+    return withRest(matches, MAX_MATCHES, truncated ? 'matches or more' : 'matches');
+  },
+
+  async read({ git, commit }, path, { startLine, endLine }) {
+    const text = path === '' ? undefined : await readBlob(git, commit, path, MAX_FILE_BYTES);
+    if (text === undefined) return 'This file does not exist.';
+    if (text === null) return 'This file is binary or too large.';
+    const lines = text.split(/\r?\n/);
+    const first = Math.max(1, startLine);
+    const last = Math.min(lines.length, endLine < first ? first + MAX_LINES - 1 : endLine, first + MAX_LINES - 1);
+    if (first > lines.length) return `This file has ${lines.length} lines.`;
+    const rows = lines.slice(first - 1, last).map((line, index) => `${first + index} ${cut(line)}`);
+    return `Lines ${first} to ${last} of ${lines.length}:\n${rows.join('\n')}`;
+  },
+};
+
+/** Null for paths that try to leave the folder they start in. */
+function cleanPath(path: string): string | null {
+  const parts = path.replaceAll('\\', '/').split('/').filter((part) => part !== '' && part !== '.');
+  return parts.includes('..') || path.includes('\0') ? null : parts.join('/');
+}
+
+const cut = (line: string, limit = MAX_LINE_LENGTH) => (line.length > limit ? `${line.slice(0, limit)}…` : line);
+const withRest = (rows: readonly string[], limit: number, noun: string) =>
+  rows.length > limit ? [...rows.slice(0, limit), `and ${rows.length - limit} more ${noun}`].join('\n') : rows.join('\n');
+
+function shorten(text: string): string {
+  const note = '\n(cut off)';
+  return text.length > MAX_LOOKUP_LENGTH ? text.slice(0, MAX_LOOKUP_LENGTH - note.length) + note : text;
+}
