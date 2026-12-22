@@ -1,10 +1,11 @@
 import { FEATURES, type Feature, type StatusResponse } from '@assist/shared';
 import type { UseDailyLimit } from './dailyLimit';
-import type { StreamText } from './foundry';
+import type { AskModel } from './foundry';
 import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
-import type { UsageLog } from './usage';
+import { recordSafely, type UsageLog } from './usage';
 
 const CHECK_TIMEOUT_MS = 30_000;
+const CHECK_FEATURE = 'connection test';
 const CHECK_PROMPT = { instructions: 'Reply with the word OK.', input: 'Connection test' };
 
 interface StatusDependencies {
@@ -12,20 +13,20 @@ interface StatusDependencies {
   readonly useDailyLimit: UseDailyLimit;
   readonly organization: string;
   readonly deploymentFor: (feature: Feature) => string;
-  readonly streamTextFor: (deployment: string) => StreamText;
+  readonly modelFor: (deployment: string) => AskModel;
+  readonly recordUsage: UsageLog['record'];
   readonly log: Log;
 }
 
 /** Sends one tiny request to every model in use. It counts as one request for the daily limit. */
 export function createStatusHandler(dependencies: StatusDependencies) {
-  const { verifyCaller, useDailyLimit, organization, deploymentFor, streamTextFor, log } = dependencies;
+  const { verifyCaller, useDailyLimit, organization, deploymentFor, modelFor, recordUsage, log } = dependencies;
 
   const isWorking = async (deployment: string): Promise<boolean> => {
     try {
-      for await (const event of streamTextFor(deployment)(CHECK_PROMPT, AbortSignal.timeout(CHECK_TIMEOUT_MS))) {
-        if (event.type === 'done') return true;
-      }
-      return false;
+      const { text, usage } = await modelFor(deployment)(CHECK_PROMPT, AbortSignal.timeout(CHECK_TIMEOUT_MS));
+      await recordSafely(() => recordUsage(CHECK_FEATURE, deployment, usage), log);
+      return text !== '';
     } catch (error) {
       log('error', 'Model check failed', { deployment, ...describeError(error) });
       return false;

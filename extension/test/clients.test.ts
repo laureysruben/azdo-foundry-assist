@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { expect, test, vi } from 'vitest';
+import { createAzdoClient } from '../src/azdoClient';
+import { requestAssist } from '../src/backendClient';
+import type { OpenWorkItem } from '../src/workItem';
+
+const text = { type: 'User Story', title: 'T', description: '', reproSteps: '', acceptanceCriteria: '' };
+const item: OpenWorkItem = { id: 7, project: 'My Project', areaPath: 'P\\A', iterationPath: 'P\\S1', stored: {}, text };
+const reply = (body: unknown, status = 200) => vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
+const azdo = (fetchFn: typeof fetch) => createAzdoClient({ organization: 'our-org', getToken: async () => 'tok', fetchFn });
+const sent = (fetchFn: ReturnType<typeof reply>) => {
+  const [url, init] = fetchFn.mock.calls[0]!;
+  const operations = JSON.parse(String(init?.body)) as { path: string; value: any }[];
+  return { url: String(url), headers: new Headers(init?.headers), valueOf: (path: string) => operations.find((o) => o.path === path)?.value };
+};
+
+test('creates a linked child item', async () => {
+  const fetchFn = reply({ id: 12 });
+  const created = await azdo(fetchFn).createChild(item, 'Task', { title: 'Child', description: 'Do <b>', acceptanceCriteria: ['ok'] });
+  expect(created).toEqual({ id: 12, url: 'https://dev.azure.com/our-org/My%20Project/_workitems/edit/12' });
+  const { url, headers, valueOf } = sent(fetchFn);
+  expect(url).toBe('https://dev.azure.com/our-org/My%20Project/_apis/wit/workitems/$Task?api-version=7.1');
+  expect(headers.get('content-type')).toBe('application/json-patch+json');
+  expect(valueOf('/fields/System.AreaPath')).toBe('P\\A');
+  expect(valueOf('/fields/System.Description')).toContain('Do &lt;b&gt;');
+  expect(valueOf('/relations/-')).toEqual({ rel: 'System.LinkTypes.Hierarchy-Reverse', url: 'https://dev.azure.com/our-org/_apis/wit/workItems/7' });
+});
+
+test('creates a test case whose steps survive parsing', async () => {
+  const fetchFn = reply({ id: 13 });
+  await azdo(fetchFn).createTestCase(item, { title: 'TC', steps: [{ action: 'Type "a" & <b>', expected: 'Works' }, { action: 'Close', expected: '' }] });
+  const { url, valueOf } = sent(fetchFn);
+  expect(url).toContain('/$Test%20Case?');
+  expect(valueOf('/relations/-').rel).toBe('Microsoft.VSTS.Common.TestedBy-Reverse');
+  const xml = new DOMParser().parseFromString(valueOf('/fields/Microsoft.VSTS.TCM.Steps'), 'text/xml');
+  expect(xml.documentElement.getAttribute('last')).toBe('3');
+  expect([...xml.querySelectorAll('step')].map((s) => [s.getAttribute('id'), s.getAttribute('type')])).toEqual([['2', 'ValidateStep'], ['3', 'ActionStep']]);
+  expect(xml.querySelector('parameterizedString')!.textContent).toBe('<P>Type &quot;a&quot; &amp; &lt;b&gt;</P>');
+});
+
+test('does not create anything for an unsaved work item', async () => {
+  const fetchFn = reply({ id: 1 });
+  await expect(azdo(fetchFn).createChild({ ...item, id: 0 }, 'Task', { title: 'x', description: '', acceptanceCriteria: [] })).rejects.toThrow(/Save/);
+  expect(fetchFn).not.toHaveBeenCalled();
+});
+
+test('passes on why Azure DevOps refused', async () => {
+  await expect(azdo(reply({ message: 'TF401: no permission' }, 403)).createChild(item, 'Task', { title: 'x', description: '', acceptanceCriteria: [] })).rejects.toThrow('TF401: no permission');
+});
+
+test('suggests a fitting child type', async () => {
+  const level = (...names: string[]) => ({ workItemTypes: names.map((name) => ({ name })) });
+  const process = { portfolioBacklogs: [level('Epic'), level('Feature')], requirementBacklog: level('User Story'), taskBacklog: level('Task'), bugWorkItems: level('Bug') };
+  const suggest = async (type: string) => azdo(reply(process)).getChildTypes({ ...item, text: { ...text, type } });
+  expect(await suggest('User Story')).toEqual({ names: ['Task', 'User Story', 'Epic', 'Feature'], suggested: 'Task' });
+  expect((await suggest('Bug')).suggested).toBe('Task');
+  expect((await suggest('Feature')).suggested).toBe('User Story');
+});
+
+test('asks the backend and checks its reply', async () => {
+  const good = { result: { criteria: ['a'] }, usage: null };
+  const fetchFn = reply(good);
+  const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', workItem: text, fetchFn: fn });
+  expect(await ask(fetchFn)).toEqual(good);
+  expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/assist');
+  await expect(ask(reply({ result: { criteria: 1 }, usage: null }))).rejects.toThrow(/unexpected/);
+  await expect(ask(reply({}, 429))).rejects.toThrow(/limit/);
+  await expect(ask(reply({}, 500))).rejects.toThrow(/not available/);
+  await expect(ask(async () => { throw new TypeError('x'); })).rejects.toThrow(/reach/);
+});

@@ -104,11 +104,14 @@ Changed from the first plan: the backend URL and models are not editable on the 
 Extension storage is not admin-only, so any member could redirect everyone's tokens.
 
 ## Phase 2: backlog
-- Improve a work item, with a field-by-field comparison before saving
-- Acceptance criteria, child stories and test cases
-- Gaps: missing dependencies, edge cases and open questions
-- Summary split into decisions, open questions and action items
-- Needs the work item write scope, which the organization must approve again
+- [x] Improve a work item, with a field-by-field comparison. Suggestions go into the form; the user saves
+- [x] Acceptance criteria, child items and test cases, created with the user's own permissions
+- [x] Gaps: missing dependencies, edge cases and open questions
+- [x] Summary split into decisions, open questions and action items
+- [x] Needs the work item write scope, which the organization must approve again
+
+Changed from the first plan: replies are no longer streamed. The hosting platform held the text
+back anyway, and a complete reply can be checked against a fixed format before it is shown.
 
 ## Phase 3: pull request review
 - Pipeline task triggered by a build validation policy

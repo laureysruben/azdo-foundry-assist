@@ -1,7 +1,9 @@
-import { USAGE_DAYS, type Feature, type Usage, type UsageResponse } from '@assist/shared';
+import { USAGE_DAYS, type Usage, type UsageResponse } from '@assist/shared';
 import { toDayKey, type Counters } from './counters';
+import { describeError, type Log } from './http';
 
 const KEY_SEPARATOR = '|';
+const RECORD_TIMEOUT_MS = 3_000;
 const DAY_MS = 86_400_000;
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 
@@ -9,8 +11,23 @@ const TOKENS_PER_PRICE_UNIT = 1_000_000;
 export type ModelPrices = Readonly<Record<string, { readonly input: number; readonly output: number }>>;
 
 export interface UsageLog {
-  record(feature: Feature, deployment: string, usage: Usage | null): Promise<void>;
+  record(feature: string, deployment: string, usage: Usage | null): Promise<void>;
   report(): Promise<UsageResponse>;
+}
+
+/** Waits for the recording, because the host may stop the function after the reply, but never fails or stalls it. */
+export async function recordSafely(record: () => Promise<void>, log: Log, timeoutMs = RECORD_TIMEOUT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('Recording took too long')), timeoutMs);
+  });
+  try {
+    await Promise.race([record(), timeout]);
+  } catch (error) {
+    log('error', 'Usage was not recorded', describeError(error));
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 interface UsageLogOptions {

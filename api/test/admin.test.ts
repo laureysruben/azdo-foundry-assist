@@ -1,17 +1,17 @@
 import { expect, test, vi } from 'vitest';
 import { createStatusHandler, createUsageHandler } from '../src/admin';
-import type { StreamText } from '../src/foundry';
+import type { AskModel } from '../src/foundry';
 
 const request = (headers: Record<string, string> = { authorization: 'Bearer t' }) => new Request('http://x/', { headers });
 const member = async () => ({ ok: true, userId: 'u' }) as const;
 const stranger = async () => ({ ok: false, reason: 'unauthorized' }) as const;
-const working: StreamText = async function* () { yield { type: 'done', usage: null, truncated: false }; };
-const broken: StreamText = async function* () { throw new Error('SECRET provider text'); };
+const working: AskModel = async () => ({ text: 'OK', usage: null, truncated: false });
+const broken: AskModel = async () => { throw new Error('SECRET provider text'); };
 
 const statusHandler = (overrides: Partial<Parameters<typeof createStatusHandler>[0]> = {}) =>
   createStatusHandler({
     verifyCaller: member, useDailyLimit: async () => true, organization: 'our-org',
-    deploymentFor: () => 'my-model', streamTextFor: () => working, log: vi.fn(), ...overrides,
+    deploymentFor: () => 'my-model', modelFor: () => working, recordUsage: async () => undefined, log: vi.fn(), ...overrides,
   });
 
 test('reports a working model', async () => {
@@ -19,8 +19,14 @@ test('reports a working model', async () => {
   expect(reply.jsonBody).toEqual({ organization: 'our-org', models: [{ deployment: 'my-model', features: expect.arrayContaining(['summary']), ok: true }] });
 });
 
+test('counts the tokens of a connection test', async () => {
+  const recordUsage = vi.fn(async () => undefined);
+  await statusHandler({ recordUsage })(request());
+  expect(recordUsage).toHaveBeenCalledExactlyOnceWith('connection test', 'my-model', null);
+});
+
 test('reports a broken model without provider details', async () => {
-  const reply = await statusHandler({ streamTextFor: () => broken })(request());
+  const reply = await statusHandler({ modelFor: () => broken })(request());
   expect(reply.status).toBe(200);
   expect(reply.jsonBody.models[0].ok).toBe(false);
   expect(JSON.stringify(reply.jsonBody)).not.toContain('SECRET');
@@ -31,9 +37,9 @@ test.each([
   ['people over their limit', { useDailyLimit: async () => false }, 429],
   ['requests while the limit cannot be checked', { useDailyLimit: async () => { throw new Error('down'); } }, 503],
 ])('does not call a model for %s', async (_name, overrides, status) => {
-  const streamTextFor = vi.fn(() => working);
-  expect((await statusHandler({ ...overrides, streamTextFor })(request())).status).toBe(status);
-  expect(streamTextFor).not.toHaveBeenCalled();
+  const modelFor = vi.fn(() => working);
+  expect((await statusHandler({ ...overrides, modelFor })(request())).status).toBe(status);
+  expect(modelFor).not.toHaveBeenCalled();
 });
 
 test('returns usage to members only', async () => {

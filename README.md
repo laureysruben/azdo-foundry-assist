@@ -1,12 +1,14 @@
 # azdo-foundry-assist
 
 Azure DevOps Services extension that uses your own Microsoft Foundry model.
-Phase 0 adds one button to the work item form that streams a summary. See [PLAN.md](PLAN.md).
+The assistant sits in the work item form. It can summarize, improve texts, write acceptance criteria,
+split work into child items, write test cases and find gaps. Nothing is saved or created until you
+choose it. See [PLAN.md](PLAN.md).
 
 | Folder | Contents |
 |---|---|
 | `extension/` | The panel on the work item form |
-| `api/` | Azure Function: checks the caller, calls Foundry, streams the answer |
+| `api/` | Azure Function: checks the caller, calls Foundry, checks the answer |
 | `shared/` | Request and response format used by both |
 | `infra/` | Bicep template for the Function App and its permissions |
 
@@ -153,7 +155,7 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 1. Upload the `.vsix` at https://marketplace.visualstudio.com/manage and share it with your
    organization. Keep it private.
 2. In Azure DevOps, install it from Organization settings > Extensions > Shared.
-3. Open a work item and select **Summarize** in the "AI summary" group.
+3. Open a work item and select **Summarize** in the "AI assistant" group.
 
 ### Update to a newer version
 
@@ -168,7 +170,7 @@ per feature. Change these app settings on the Function App:
 | Setting | Meaning |
 |---|---|
 | `FOUNDRY_DEPLOYMENT` | The default model deployment |
-| `FOUNDRY_DEPLOYMENT_SUMMARY` | Another deployment for summaries only |
+| `FOUNDRY_DEPLOYMENT_<FEATURE>` | Another deployment for one feature: `SUMMARY`, `IMPROVE`, `CRITERIA`, `CHILDREN`, `TESTS` or `GAPS`. The model must support structured outputs |
 | `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
 | `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
 
@@ -179,7 +181,7 @@ Creating the backend again with the Bicep template replaces settings you changed
 - The backend asks Azure DevOps who owns each token. A 200 answer is not enough: organizations
   with public projects answer invalid tokens with 200 and an anonymous identity.
 - Every user of the configured organization can use the backend, up to a daily limit per person.
-  The limit is 50 and resets at midnight UTC. Failed summaries count too. Change it with
+  The limit is 50 and resets at midnight UTC. Failed requests count too. Change it with
   `dailySummaryLimit` when you create the backend, or with the `DAILY_SUMMARY_LIMIT` app setting.
 - The storage account holds one row per person per day: their Azure DevOps user ID and a count.
   If the count cannot be checked, requests are refused.

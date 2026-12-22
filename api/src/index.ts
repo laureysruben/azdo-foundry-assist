@@ -3,13 +3,13 @@ import { TableClient } from '@azure/data-tables';
 import { AzureCliCredential, getBearerTokenProvider, ManagedIdentityCredential } from '@azure/identity';
 import OpenAI from 'openai';
 import { createStatusHandler, createUsageHandler } from './admin';
+import { createAssistHandler } from './assist';
 import { loadConfig } from './config';
 import { createCounters } from './counters';
 import { createDailyLimit } from './dailyLimit';
-import { createTextStreamer } from './foundry';
+import { createModel } from './foundry';
 import type { Log } from './http';
 import { verifyCaller } from './identity';
-import { createSummarizeHandler } from './summarize';
 import { createUsageLog } from './usage';
 
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
@@ -29,7 +29,7 @@ const tableFor = (name: string) =>
   createCounters(new TableClient(`https://${config.storageAccountName}.table.core.windows.net`, name, credential));
 const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), prices: config.modelPrices });
 
-const streamTextFor = (deployment: string) => createTextStreamer({ client, deployment });
+const modelFor = (deployment: string) => createModel({ client, deployment });
 const common = {
   verifyCaller: (token: string) => verifyCaller({ token, organization: config.organization }),
   useDailyLimit: createDailyLimit({ counters: tableFor(LIMIT_TABLE), limit: config.dailySummaryLimit }),
@@ -42,18 +42,16 @@ const logTo =
 app.setup({ enableHttpStream: true });
 
 // Every handler checks the caller's Azure DevOps identity itself, hence authLevel 'anonymous'.
-app.http('summarize', {
+app.http('assist', {
   methods: ['POST'],
   authLevel: 'anonymous',
-  handler: (request, context) => {
-    const deployment = config.deploymentFor('summary');
-    return createSummarizeHandler({
+  handler: (request, context) =>
+    createAssistHandler({
       ...common,
-      streamText: streamTextFor(deployment),
-      recordUsage: (usage) => usageLog.record('summary', deployment, usage),
+      modelFor: (feature) => modelFor(config.deploymentFor(feature)),
+      recordUsage: (feature, usage) => usageLog.record(feature, config.deploymentFor(feature), usage),
       log: logTo(context),
-    })(request);
-  },
+    })(request),
 });
 
 app.http('status', {
@@ -64,7 +62,8 @@ app.http('status', {
       ...common,
       organization: config.organization,
       deploymentFor: config.deploymentFor,
-      streamTextFor,
+      modelFor,
+      recordUsage: usageLog.record,
       log: logTo(context),
     })(request),
 });
