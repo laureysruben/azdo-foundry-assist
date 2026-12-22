@@ -4,11 +4,11 @@ import type { AskModel } from '../src/foundry';
 import { createReviewHandler } from '../src/review';
 
 const result = { summary: 's', comments: [{ path: '/a', line: 1, severity: 'high', message: 'm' }] };
-const body = { title: 't', description: 'd', instructions: 'OUR-RULES', files: [{ path: '/a', diff: '+1 CODE' }], known: [] };
+const body = { title: 't', description: 'd', instructions: 'OUR-RULES', files: [{ path: '/a', diff: '+1 CODE' }], known: [], projectId: '11111111-1111-4111-8111-111111111111' };
 async function send(request: unknown) {
   const ask = vi.fn<AskModel>(async () => ({ text: JSON.stringify(result), truncated: false, usage: null }));
   const recordUsage = vi.fn(async () => undefined);
-  const handler = createReviewHandler({ verifyCaller: async () => ({ ok: true, userId: 'u' }), useDailyLimit: async () => true, modelFor: () => ask, recordUsage, log: vi.fn() });
+  const handler = createReviewHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 5 }), useDailyLimit: async () => true, modelFor: () => ask, recordUsage, log: vi.fn() });
   const reply = await handler(new Request('http://x/', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(request) }));
   return { reply, ask, recordUsage };
 }
@@ -21,7 +21,13 @@ test('reviews with the team rules as instructions and the code as input', async 
   expect(prompt.instructions).not.toContain('CODE');
   expect(prompt.input).toContain('CODE');
   expect(JSON.stringify(prompt.format)).not.toMatch(/"(minimum|maximum)"/);
-  expect(recordUsage).toHaveBeenCalledWith('review', null);
+  expect(recordUsage).toHaveBeenCalledWith('review', 'my-model', null);
+});
+
+test('refuses a review without a project', async () => {
+  const { reply, ask } = await send({ ...body, projectId: undefined });
+  expect(reply.status).toBe(400);
+  expect(ask).not.toHaveBeenCalled();
 });
 
 test('refuses diffs that are too long together', async () => {

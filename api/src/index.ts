@@ -1,24 +1,28 @@
 import { app, type InvocationContext } from '@azure/functions';
 import { TableClient } from '@azure/data-tables';
 import { AzureCliCredential, getBearerTokenProvider, ManagedIdentityCredential } from '@azure/identity';
-import type { Feature, Usage } from '@assist/shared';
 import OpenAI from 'openai';
 import { createStatusHandler, createUsageHandler } from './admin';
 import { createAssistHandler } from './assist';
 import { loadConfig } from './config';
 import { createCounters } from './counters';
 import { createDailyLimit } from './dailyLimit';
+import { createDirectory } from './directory';
 import { createFeedbackHandler, reportOutcomes } from './feedback';
 import { createModel } from './foundry';
 import type { Log } from './http';
 import { verifyCaller } from './identity';
+import { createPolicy } from './policy';
 import { createReviewHandler } from './review';
+import { createAccessHandler, createSettingsHandler } from './settings';
+import { createSettingsStore } from './settingsStore';
 import { createUsageLog } from './usage';
 
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 const LIMIT_TABLE = 'assistusage';
 const USAGE_TABLE = 'assistmetrics';
 const OUTCOME_TABLE = 'assistoutcomes';
+const SETTINGS_TABLE = 'assistsettings';
 
 const config = loadConfig(process.env);
 // Managed identity in Azure; the developer's own `az login` when running locally.
@@ -29,18 +33,21 @@ const client = new OpenAI({
   baseURL: config.foundryEndpoint,
   apiKey: getBearerTokenProvider(credential, FOUNDRY_SCOPE),
 });
-const tableFor = (name: string) =>
-  createCounters(new TableClient(`https://${config.storageAccountName}.table.core.windows.net`, name, credential));
+const connectTo = (name: string) => new TableClient(`https://${config.storageAccountName}.table.core.windows.net`, name, credential);
+const tableFor = (name: string) => createCounters(connectTo(name));
 const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), prices: config.modelPrices });
 
 const outcomes = tableFor(OUTCOME_TABLE);
 const modelFor = (deployment: string) => createModel({ client, deployment });
 const limits = tableFor(LIMIT_TABLE);
+const store = createSettingsStore(connectTo(SETTINGS_TABLE));
+const directory = createDirectory({ organization: config.organization });
+const policy = createPolicy({ store, directory, config });
 const common = {
   verifyCaller: (token: string) => verifyCaller({ token, organization: config.organization }),
-  useDailyLimit: createDailyLimit({ counters: limits, limit: config.dailySummaryLimit }),
+  useDailyLimit: createDailyLimit({ counters: limits }),
 };
-const useReviewLimit = createDailyLimit({ counters: limits, limit: config.dailyReviewLimit, prefix: 'review-' });
+const useReviewLimit = createDailyLimit({ counters: limits, prefix: 'review-' });
 const logTo =
   (context: InvocationContext): Log =>
   (level, message, details) =>
@@ -51,8 +58,9 @@ app.setup({ enableHttpStream: true });
 // Every handler checks the caller's Azure DevOps identity itself, hence authLevel 'anonymous'.
 const modelDependencies = (context: InvocationContext) => ({
   ...common,
-  modelFor: (feature: Feature) => modelFor(config.deploymentFor(feature)),
-  recordUsage: (feature: Feature, usage: Usage | null) => usageLog.record(feature, config.deploymentFor(feature), usage),
+  authorize: policy.authorize,
+  modelFor,
+  recordUsage: usageLog.record,
   log: logTo(context),
 });
 
@@ -76,7 +84,7 @@ app.http('status', {
     createStatusHandler({
       ...common,
       organization: config.organization,
-      deploymentFor: config.deploymentFor,
+      policy,
       modelFor,
       recordUsage: usageLog.record,
       log: logTo(context),
@@ -93,4 +101,17 @@ app.http('feedback', {
   methods: ['POST'],
   authLevel: 'anonymous',
   handler: (request, context) => createFeedbackHandler({ ...common, counters: outcomes, log: logTo(context) })(request),
+});
+
+app.http('access', {
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  handler: (request, context) => createAccessHandler({ ...common, policy, log: logTo(context) })(request),
+});
+
+app.http('settings', {
+  methods: ['GET', 'PUT'],
+  authLevel: 'anonymous',
+  handler: (request, context) =>
+    createSettingsHandler({ ...common, store, directory, config, log: logTo(context) })(request.method === 'PUT' ? 'PUT' : 'GET')(request),
 });

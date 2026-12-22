@@ -1,4 +1,4 @@
-import { reviewRequestSchema, reviewResultSchema, type ReviewRequest } from '@assist/shared';
+import { projectScopeSchema, reviewRequestSchema, reviewResultSchema, type ReviewRequest } from '@assist/shared';
 import type { Prompt } from './foundry';
 import { createModelHandler, type ModelDependencies } from './modelHandler';
 import { toFormat } from './prompt';
@@ -29,7 +29,8 @@ export const createReviewHandler = (dependencies: ModelDependencies) =>
       invalid: 'The pull request could not be read or is too large.',
       prepare: (body) => {
         const request = reviewRequestSchema.safeParse(body).data;
-        return request ? { feature: 'review', prompt: buildReviewPrompt(request), resultSchema: reviewResultSchema } : null;
+        const scope = projectScopeSchema.safeParse(body).data;
+        return request && scope ? { feature: 'review', projectId: scope.projectId, prompt: buildReviewPrompt(request), resultSchema: reviewResultSchema } : null;
       },
     },
     dependencies,

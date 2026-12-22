@@ -5,11 +5,16 @@ const ANONYMOUS_USER_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const SYSTEM_DESCRIPTOR_PREFIX = 'System:';
 
 const connectionDataSchema = z.object({
-  authenticatedUser: z.object({ id: z.string().min(1), descriptor: z.string().min(1) }),
+  authenticatedUser: z.object({ id: z.string().min(1), descriptor: z.string().min(1), providerDisplayName: z.string().nullish() }),
 });
 
+export interface Identity {
+  readonly userId: string;
+  readonly name: string;
+  readonly descriptor: string;
+}
 export type CallerResult =
-  | { readonly ok: true; readonly userId: string }
+  | ({ readonly ok: true } & Identity)
   | { readonly ok: false; readonly reason: 'unauthorized' | 'unavailable' };
 
 const UNAUTHORIZED: CallerResult = { ok: false, reason: 'unauthorized' };
@@ -48,7 +53,7 @@ export async function verifyCaller({ token, organization, fetchFn = fetch }: Ver
 function identify(body: unknown): CallerResult {
   const parsed = connectionDataSchema.safeParse(body);
   if (!parsed.success) return UNAUTHORIZED;
-  const { id, descriptor } = parsed.data.authenticatedUser;
+  const { id, descriptor, providerDisplayName } = parsed.data.authenticatedUser;
   if (id === ANONYMOUS_USER_ID || descriptor.startsWith(SYSTEM_DESCRIPTOR_PREFIX)) return UNAUTHORIZED;
-  return { ok: true, userId: id };
+  return { ok: true, userId: id, name: providerDisplayName ?? '', descriptor };
 }

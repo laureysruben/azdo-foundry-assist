@@ -160,17 +160,38 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 ### Update to a newer version
 
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
-window, and repeat steps 4, 5 and 6. Update the backend before the extension.
+window, and repeat steps 4, 5 and 6.
+
+From 0.4 to 0.5, use this order, because the new backend refuses requests from the old extension:
+
+1. Upload the extension (steps 5 and 6).
+2. Have an organization administrator approve the new permissions under Organization settings > Extensions:
+   reading projects, and reading people and groups. Until then the old version stays active.
+3. Check that the extension shows version 0.5, then update the backend (step 4).
 
 ## Settings
 
-Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use
-per feature. Change these app settings on the Function App:
+Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use per
+feature. Members of **Project Collection Administrators** can also change there:
+
+- which features are on, and whether everyone or only selected people and groups can use them
+- which projects can use the assistant, and whether new projects can
+- the model for each feature, and the daily limits
+
+Project settings > Extensions > **Foundry Assist** lets project administrators turn the assistant or single
+features off for their project. They cannot turn on what the organization turned off. Pull request reviews
+run as a pipeline account, so they are limited by project and not by people.
+
+Changes apply from the next request. A change in who belongs to a group can take five minutes. Until you
+save something, everything is on for everyone.
+
+These app settings on the Function App hold the defaults:
 
 | Setting | Meaning |
 |---|---|
 | `FOUNDRY_DEPLOYMENT` | The default model deployment |
 | `FOUNDRY_DEPLOYMENT_<FEATURE>` | Another deployment for one feature: `SUMMARY`, `IMPROVE`, `CRITERIA`, `CHILDREN`, `TESTS`, `GAPS` or `REVIEW`. The model must support structured outputs |
+| `FOUNDRY_DEPLOYMENTS` | Other deployments that administrators can choose, separated by commas |
 | `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
 | `DAILY_REVIEW_LIMIT` | Pull request reviews per day for each pipeline identity (default 100) |
 | `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
@@ -237,9 +258,14 @@ npm run review-stats -w eval -- <organization> <project> <repository>
 
 - The backend asks Azure DevOps who owns each token. A 200 answer is not enough: organizations
   with public projects answer invalid tokens with 200 and an anonymous identity.
-- Every user of the configured organization can use the backend, up to a daily limit per person.
-  The limit is 50 and resets at midnight UTC. Failed requests count too. Change it with
-  `dailySummaryLimit` when you create the backend, or with the `DAILY_SUMMARY_LIMIT` app setting.
+- Until an administrator limits it, every user of the configured organization can use the backend, up to a
+  daily limit per person. The limit is 50 and resets at midnight UTC. Failed requests count too.
+- The backend checks the settings for every request and refuses it when it cannot. Hidden buttons are only
+  a convenience. Group and administrator membership comes from Azure DevOps.
+- The request itself says which project it is for. Someone who writes their own requests can name another
+  project, so turning a project off is a setting and not a security boundary. Limits on people are one, and
+  only pipeline accounts can ask for reviews. Someone who can run their own pipeline can still act as one,
+  within the daily limit for reviews.
 - The storage account holds one row per person per day: their Azure DevOps user ID and a count.
   If the count cannot be checked, requests are refused.
 - The backend address is fixed when the extension is built. Extension settings can be changed by

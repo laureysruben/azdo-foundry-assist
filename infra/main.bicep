@@ -16,7 +16,10 @@ param foundryResourceGroup string = resourceGroup().name
 @description('Name of the model deployment to use.')
 param foundryDeployment string
 
-@description('Summaries each person can make per day (UTC).')
+@description('Other model deployments that an administrator can choose in the settings of the extension.')
+param foundryDeployments array = []
+
+@description('Requests each person can make per day (UTC).')
 @minValue(1)
 param dailySummaryLimit int = 50
 
@@ -180,6 +183,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       AZDO_ORGANIZATION: azdoOrganization
       FOUNDRY_ENDPOINT: 'https://${foundryAccountName}.openai.azure.com/openai/v1/'
       FOUNDRY_DEPLOYMENT: foundryDeployment
+      FOUNDRY_DEPLOYMENTS: join(foundryDeployments, ',')
       DAILY_SUMMARY_LIMIT: string(dailySummaryLimit)
       DAILY_REVIEW_LIMIT: string(dailyReviewLimit)
       MODEL_PRICES: string(modelPrices)

@@ -11,7 +11,7 @@ async function run(): Promise<void> {
   if (!environment) return console.log('This is not a pull request build of Azure Repos, so there is nothing to review.');
   await reviewPullRequest({
     client: createPullRequestClient(environment),
-    askForReview: createReviewClient(BACKEND_URL, environment.token),
+    askForReview: createReviewClient(BACKEND_URL, environment),
     log: (message) => console.log(message),
   });
 }

@@ -1,4 +1,7 @@
-import { statusResponseSchema, usageResponseSchema, type StatusResponse, type UsageResponse } from '@assist/shared';
+import {
+  organizationSettingsReplySchema, projectSettingsReplySchema, statusResponseSchema, usageResponseSchema,
+  type OrganizationSettings, type OrganizationSettingsReply, type ProjectSettings, type ProjectSettingsReply, type StatusResponse, type UsageResponse,
+} from '@assist/shared';
 import type { z } from 'zod';
 import { explainStatus, UNREACHABLE } from './backendClient';
 
@@ -8,24 +11,42 @@ interface AdminClientOptions {
   readonly fetchFn?: typeof fetch;
 }
 
+const SETTINGS_MESSAGES: Readonly<Record<number, string>> = {
+  400: 'The backend did not accept these settings. Check the values, then try again.',
+  403: 'Only administrators can see and change these settings.',
+  409: 'Someone else changed the settings in the meantime. Reload the page, then make your change again.',
+  413: 'These settings are too long. Use groups instead of many separate people.',
+};
+const SAVE_MESSAGES = { ...SETTINGS_MESSAGES, 503: 'It is not certain that the settings were saved. Reload the page to check.' };
+
 export interface AdminClient {
   getStatus(): Promise<StatusResponse>;
   getUsage(): Promise<UsageResponse>;
+  getOrganizationSettings(): Promise<OrganizationSettingsReply>;
+  saveOrganizationSettings(settings: OrganizationSettings, version: string | null): Promise<OrganizationSettingsReply>;
+  getProjectSettings(projectId: string): Promise<ProjectSettingsReply>;
+  saveProjectSettings(projectId: string, settings: ProjectSettings, version: string | null): Promise<ProjectSettingsReply>;
 }
 
 export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: AdminClientOptions): AdminClient {
-  const get = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
-    const headers = { authorization: `Bearer ${await getToken()}` };
-    const response = await fetchFn(new URL(path, backendUrl), { headers }).catch((error: unknown) => {
+  const call = async <T>(path: string, schema: z.ZodType<T>, messages: Readonly<Record<number, string>> = {}, body?: unknown): Promise<T> => {
+    const headers = { authorization: `Bearer ${await getToken()}`, ...(body ? { 'content-type': 'application/json' } : {}) };
+    const init = body ? { method: 'PUT', headers, body: JSON.stringify(body) } : { headers };
+    const response = await fetchFn(new URL(path, backendUrl), init).catch((error: unknown) => {
       throw new Error(UNREACHABLE, { cause: error });
     });
-    if (!response.ok) throw new Error(explainStatus(response.status));
+    if (!response.ok) throw new Error(messages[response.status] ?? explainStatus(response.status));
     const parsed = schema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) throw new Error('The assistant sent an unexpected reply. Is the backend up to date?');
     return parsed.data;
   };
+  const projectPath = (projectId: string) => `/api/settings?${new URLSearchParams({ project: projectId })}`;
   return {
-    getStatus: () => get('/api/status', statusResponseSchema),
-    getUsage: () => get('/api/usage', usageResponseSchema),
+    getStatus: () => call('/api/status', statusResponseSchema),
+    getUsage: () => call('/api/usage', usageResponseSchema),
+    getOrganizationSettings: () => call('/api/settings', organizationSettingsReplySchema, SETTINGS_MESSAGES),
+    saveOrganizationSettings: (settings, version) => call('/api/settings', organizationSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
+    getProjectSettings: (projectId) => call(projectPath(projectId), projectSettingsReplySchema, SETTINGS_MESSAGES),
+    saveProjectSettings: (projectId, settings, version) => call(projectPath(projectId), projectSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
   };
 }

@@ -21,3 +21,15 @@ ul, ol { margin: 4px 0; padding-left: 20px; }
 input[type="text"], textarea, select { font: inherit; color: inherit; background: var(--background-color, #fff);
   border: 1px solid var(--palette-black-alpha-55, #767676); border-radius: 2px; padding: 4px 6px; }
 input[type="text"], textarea { display: block; box-sizing: border-box; width: 100%; margin: 4px 0; }
+fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+button.secondary { padding: 2px 8px; font-weight: 400; color: inherit; background: var(--palette-black-alpha-8, #ebebeb); }
+.columns { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; margin-top: 6px; }
+.columns > :first-child { flex: 1 1 320px; }
+.columns > p { margin: 4px 0; }
+.search { display: flex; gap: 6px; align-items: center; max-width: 420px; }
+.results { display: flex; flex-wrap: wrap; gap: 6px; }
+.people { margin: 8px 0; }
+.field { display: block; margin: 8px 0; }
+input.number[type="text"] { width: 120px; }
+[hidden] { display: none !important; }
+td { white-space: pre-line; overflow-wrap: anywhere; }

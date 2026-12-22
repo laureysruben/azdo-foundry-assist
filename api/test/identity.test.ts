@@ -14,7 +14,7 @@ const verify = (response: () => Promise<Response>, token = 'token') => {
 describe('verifyCaller', () => {
   test('accepts a signed-in member and asks only the configured organization', async () => {
     const { fetchFn, result } = verify(async () => json(member));
-    expect(await result).toEqual({ ok: true, userId: '11111111-2222-3333-4444-555555555555' });
+    expect(await result).toEqual({ ok: true, userId: '11111111-2222-3333-4444-555555555555', name: expect.any(String), descriptor: expect.any(String) });
     const [url, init] = fetchFn.mock.calls[0]!;
     expect(String(url)).toMatch(/^https:\/\/dev\.azure\.com\/our-org\/_apis\/connectionData\?/);
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer token');

@@ -3,7 +3,7 @@ import { createStatusHandler, createUsageHandler } from '../src/admin';
 import type { AskModel } from '../src/foundry';
 
 const request = (headers: Record<string, string> = { authorization: 'Bearer t' }) => new Request('http://x/', { headers });
-const member = async () => ({ ok: true, userId: 'u' }) as const;
+const member = async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }) as const;
 const stranger = async () => ({ ok: false, reason: 'unauthorized' }) as const;
 const working: AskModel = async () => ({ text: 'OK', usage: null, truncated: false });
 const broken: AskModel = async () => { throw new Error('SECRET provider text'); };
@@ -11,7 +11,7 @@ const broken: AskModel = async () => { throw new Error('SECRET provider text'); 
 const statusHandler = (overrides: Partial<Parameters<typeof createStatusHandler>[0]> = {}) =>
   createStatusHandler({
     verifyCaller: member, useDailyLimit: async () => true, organization: 'our-org',
-    deploymentFor: () => 'my-model', modelFor: () => working, recordUsage: async () => undefined, log: vi.fn(), ...overrides,
+    policy: { getDefaults: async () => ({ deploymentFor: () => 'my-model', dailyLimit: 5 }) }, modelFor: () => working, recordUsage: async () => undefined, log: vi.fn(), ...overrides,
   });
 
 test('reports a working model', async () => {
@@ -41,6 +41,7 @@ test('reports a broken model without provider details', async () => {
 test.each([
   ['strangers', { verifyCaller: stranger }, 401],
   ['people over their limit', { useDailyLimit: async () => false }, 429],
+  ['requests while the settings cannot be read', { policy: { getDefaults: async () => { throw new Error('down'); } } }, 503],
   ['requests while the limit cannot be checked', { useDailyLimit: async () => { throw new Error('down'); } }, 503],
 ])('does not call a model for %s', async (_name, overrides, status) => {
   const modelFor = vi.fn(() => working);

@@ -39,38 +39,38 @@ const noon = () => new Date('2026-12-22T12:00:00Z');
 describe('daily limit', () => {
   test('allows requests up to the limit and refuses the next one', async () => {
     const { table, rows } = fakeTable();
-    const useOne = createDailyLimit({ counters: createCounters(table), limit: 2, now: noon });
-    expect([await useOne('a'), await useOne('a'), await useOne('a')]).toEqual([true, true, false]);
+    const useOne = createDailyLimit({ counters: createCounters(table), now: noon });
+    expect([await useOne('a', 2), await useOne('a', 2), await useOne('a', 2)]).toEqual([true, true, false]);
     expect(rows.get('2026-12-22/a')?.count).toBe(2);
   });
 
   test('counts each person separately', async () => {
-    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 1, now: noon });
-    expect([await useOne('a'), await useOne('b')]).toEqual([true, true]);
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), now: noon });
+    expect([await useOne('a', 1), await useOne('b', 1)]).toEqual([true, true]);
   });
 
   test('starts again on the next UTC day', async () => {
     let time = new Date('2026-12-22T23:59:59Z');
-    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 1, now: () => time });
-    expect(await useOne('a')).toBe(true);
-    expect(await useOne('a')).toBe(false);
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), now: () => time });
+    expect(await useOne('a', 1)).toBe(true);
+    expect(await useOne('a', 1)).toBe(false);
     time = new Date('2026-12-23T00:00:00Z');
-    expect(await useOne('a')).toBe(true);
+    expect(await useOne('a', 1)).toBe(true);
   });
 
   test('never exceeds the limit with simultaneous requests', async () => {
-    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), limit: 3, now: noon });
-    const results = await Promise.all(Array.from({ length: 10 }, () => useOne('a')));
+    const useOne = createDailyLimit({ counters: createCounters(fakeTable().table), now: noon });
+    const results = await Promise.all(Array.from({ length: 10 }, () => useOne('a', 3)));
     expect(results.filter(Boolean)).toHaveLength(3);
   });
 
   test('creates the table once, and tries again if that failed', async () => {
     const { table, calls } = fakeTable();
     calls.createTable.mockRejectedValueOnce(restError(403));
-    const useOne = createDailyLimit({ counters: createCounters(table), limit: 5, now: noon });
-    await expect(useOne('a')).rejects.toThrow();
-    await useOne('a');
-    await useOne('a');
+    const useOne = createDailyLimit({ counters: createCounters(table), now: noon });
+    await expect(useOne('a', 5)).rejects.toThrow();
+    await useOne('a', 5);
+    await useOne('a', 5);
     expect(calls.createTable).toHaveBeenCalledTimes(2);
   });
 
@@ -79,7 +79,7 @@ describe('daily limit', () => {
     ['writing fails', { createEntity: async () => { throw restError(403); } }],
     ['the count keeps changing', { createEntity: async () => { throw restError(409); } }],
   ])('throws instead of allowing the request when %s', async (_name, overrides) => {
-    await expect(createDailyLimit({ counters: createCounters(fakeTable(overrides).table), limit: 5, now: noon })('a')).rejects.toThrow();
+    await expect(createDailyLimit({ counters: createCounters(fakeTable(overrides).table), now: noon })('a', 5)).rejects.toThrow();
   });
 });
 

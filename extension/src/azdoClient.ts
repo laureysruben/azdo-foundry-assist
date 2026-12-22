@@ -22,6 +22,7 @@ export interface ChildTypes {
 
 const category = z.object({ workItemTypes: z.array(z.object({ name: z.string() })) });
 const processSchema = z.object({ portfolioBacklogs: z.array(category), requirementBacklog: category, taskBacklog: category, bugWorkItems: category.optional() });
+const projectSchema = z.object({ id: z.guid() });
 const createdSchema = z.object({ id: z.number() });
 
 interface AzdoClientOptions {
@@ -60,6 +61,7 @@ export function createAzdoClient({ organization, getToken, fetchFn = fetch }: Az
   };
 
   return {
+    getProjectId: async (project: string): Promise<string> => (await call(`_apis/projects/${encodeURIComponent(project)}`, projectSchema)).id,
     async getChildTypes(source: OpenWorkItem): Promise<ChildTypes> {
       const process = await call(`${encodeURIComponent(source.project)}/_apis/work/processconfiguration`, processSchema);
       const namesOf = (level: z.infer<typeof category> | undefined) => (level?.workItemTypes ?? []).map((type) => type.name);

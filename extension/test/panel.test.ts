@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { AssistResult, WorkItemFeature } from '@assist/shared';
+import { WORK_ITEM_FEATURES, type AssistResult, type Feature, type WorkItemFeature } from '@assist/shared';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createPanel } from '../src/panel';
 import type { Actions } from '../src/views';
@@ -25,7 +25,7 @@ const statuses = () => [...root.querySelectorAll('[role=status]')].map((e) => e.
 const boxes = () => [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
 
 async function open<F extends WorkItemFeature>(name: string, result: AssistResult<F>, acts = actions()) {
-  createPanel(root, { readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 } }) as never, actions: acts });
+  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 } }) as never, actions: acts });
   button(name).click();
   await vi.waitFor(() => expect(statuses()[0]).toContain('5 in, 2 out'));
   return acts;
@@ -82,7 +82,7 @@ test('does not count suggestions that nobody saw, or typing during creation as a
   const unseen = actions();
   let types = () => {};
   unseen.getChildTypes.mockImplementationOnce(() => new Promise((resolve) => { types = () => resolve({ names: ['Task'], suggested: 'Task' }); }));
-  const panel = createPanel(root, { readItem: async () => item, ask: async () => ({ result: { items }, usage: null }) as never, actions: unseen });
+  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result: { items }, usage: null }) as never, actions: unseen });
   button('Child items').click();
   await vi.waitFor(() => expect(unseen.getChildTypes).toHaveBeenCalled());
   panel.reset();
@@ -130,7 +130,7 @@ test.each([
 });
 
 test('shows errors and can be used again', async () => {
-  createPanel(root, { readItem: async () => { throw new Error('No form'); }, ask: vi.fn(), actions: actions() });
+  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => { throw new Error('No form'); }, ask: vi.fn(), actions: actions() });
   button('Summarize').click();
   await vi.waitFor(() => expect(statuses()[0]).toBe('No form'));
   expect(button('Summarize').disabled).toBe(false);
@@ -139,7 +139,7 @@ test('shows errors and can be used again', async () => {
 test('drops an answer that arrives after another work item opened', async () => {
   let answer = (_: unknown) => {};
   const ask = () => new Promise<never>((resolve) => { answer = resolve as never; });
-  const panel = createPanel(root, { readItem: async () => item, ask, actions: actions() });
+  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask, actions: actions() });
   button('Summarize').click();
   await vi.waitFor(() => expect(statuses()[0]).toBe('Working…'));
   await Promise.resolve();
@@ -148,4 +148,41 @@ test('drops an answer that arrives after another work item opened', async () => 
   await new Promise((r) => setTimeout(r, 5));
   expect(root.textContent).not.toContain('STALE');
   expect(button('Summarize').disabled).toBe(false);
+});
+
+const visible = () => [...root.querySelectorAll('.toolbar button')].filter((b) => !(b as HTMLElement).hidden).map((b) => b.textContent);
+const load = async (getFeatures: () => Promise<readonly Feature[]>) => {
+  const panel = createPanel(root, { getFeatures, readItem: async () => item, ask: vi.fn(), actions: actions() });
+  await panel.load();
+  return panel;
+};
+
+test('shows only the features this person can use', async () => {
+  await load(async () => ['summary', 'gaps', 'review']);
+  expect(visible()).toEqual(['Summarize', 'Find gaps']);
+  expect(root.querySelector<HTMLElement>('.toolbar')!.hidden).toBe(false);
+});
+
+test('says when nothing is available', async () => {
+  await load(async () => []);
+  expect(visible()).toEqual([]);
+  expect(statuses()[0]).toMatch(/turned off/);
+});
+
+test('shows every button when access is unknown, because the backend decides', async () => {
+  await load(async () => { throw new Error('offline'); });
+  expect(visible()).toHaveLength(WORK_ITEM_FEATURES.length);
+});
+
+test('ignores the access of the previous work item', async () => {
+  let first = (_: readonly Feature[]) => {};
+  const getFeatures = vi.fn<() => Promise<readonly Feature[]>>()
+    .mockImplementationOnce(() => new Promise((resolve) => { first = resolve; }))
+    .mockResolvedValueOnce(['gaps']);
+  const panel = createPanel(root, { getFeatures, readItem: async () => item, ask: vi.fn(), actions: actions() });
+  const loading = panel.load();
+  await panel.load();
+  first(['summary']);
+  await loading;
+  expect(visible()).toEqual(['Find gaps']);
 });

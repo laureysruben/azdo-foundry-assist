@@ -1,0 +1,31 @@
+import { FEATURES, type ProjectSettings } from '@assist/shared';
+import type { AdminClient } from './adminClient';
+import { el } from './dom';
+import { FEATURE_NAMES } from './featureNames';
+import { showSettingsSection } from './settingsSection';
+
+export async function showProjectSettings(root: HTMLElement, client: Pick<AdminClient, 'getProjectSettings' | 'saveProjectSettings'>, projectId: string): Promise<void> {
+  const section = el('div');
+  root.replaceChildren(el('h1', {}, 'Foundry Assist'), el('p', {}, 'Turn the assistant off for this project, or only some features. An organization administrator decides what is available and who can use it.'), section);
+  await showSettingsSection(section, {
+    load: () => client.getProjectSettings(projectId),
+    save: (settings: ProjectSettings, version) => client.saveProjectSettings(projectId, settings, version),
+    build: ({ settings, available }) => {
+      const enabled = el('input', { type: 'checkbox', checked: settings.enabled });
+      const features = FEATURES.map((feature) => ({
+        feature,
+        box: el('input', { type: 'checkbox', checked: !settings.disabledFeatures.includes(feature) }),
+        note: available.includes(feature) ? '' : ' (turned off by the organization)',
+      }));
+      return {
+        elements: [
+          ...(available.length === 0 ? [el('p', { className: 'warning' }, 'The organization has turned the assistant off for this project.')] : []),
+          el('label', { className: 'field' }, enabled, ' Use the assistant in this project'),
+          el('h2', {}, 'Features'),
+          ...features.map(({ feature, box, note }) => el('label', { className: 'field' }, box, ` ${FEATURE_NAMES[feature]}${note}`)),
+        ],
+        read: () => ({ enabled: enabled.checked, disabledFeatures: features.filter(({ box }) => !box.checked).map(({ feature }) => feature) }),
+      };
+    },
+  });
+}

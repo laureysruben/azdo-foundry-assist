@@ -6,7 +6,7 @@ const now = () => new Date('2026-12-22T12:00:00Z');
 const post = (body: string) => new Request('http://x/', { method: 'POST', headers: { authorization: 'Bearer t' }, body });
 const setup = (add: Counters['add'] = async () => true, ok = true) => {
   const counters = { add: vi.fn(add), listSince: vi.fn(async () => []) };
-  const verifyCaller = async () => (ok ? ({ ok: true, userId: 'user-1' }) as const : ({ ok: false, reason: 'unauthorized' }) as const);
+  const verifyCaller = async () => (ok ? ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }) as const : ({ ok: false, reason: 'unauthorized' }) as const);
   return { counters, handler: createFeedbackHandler({ verifyCaller, counters, log: vi.fn(), now }) };
 };
 

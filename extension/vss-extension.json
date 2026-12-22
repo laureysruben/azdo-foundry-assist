@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "name": "Foundry Assist (preview)",
   "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,
@@ -16,7 +16,9 @@
     }
   ],
   "scopes": [
-    "vso.work_write"
+    "vso.work_write",
+    "vso.identity",
+    "vso.project"
   ],
   "files": [
     {
@@ -44,13 +46,26 @@
     {
       "id": "settings-hub",
       "type": "ms.vss-web.hub",
-      "description": "Connection test and usage",
+      "description": "Features, access, connection test and usage",
       "targets": [
         "ms.vss-web.collection-admin-hub-group"
       ],
       "properties": {
         "name": "Foundry Assist",
         "uri": "dist/settings.html",
+        "order": 100
+      }
+    },
+    {
+      "id": "project-settings-hub",
+      "type": "ms.vss-web.hub",
+      "description": "Turns features on or off for one project",
+      "targets": [
+        "ms.vss-web.project-admin-hub-group"
+      ],
+      "properties": {
+        "name": "Foundry Assist",
+        "uri": "dist/project.html",
         "order": 100
       }
     },

@@ -13,7 +13,7 @@ const servers: Server[] = [];
 afterEach(() => { servers.splice(0).forEach((s) => { s.closeAllConnections(); s.close(); }); });
 
 type Reply = { status?: number; json: unknown };
-type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'useDailyLimit' | 'recordUsage'>>;
+type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage'>>;
 async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const calls: { path: string; body: any }[] = [];
   const server = createServer((req, res) => {
@@ -31,8 +31,8 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const log = vi.fn();
   const recordUsage = vi.fn(options.recordUsage ?? (async () => undefined));
   const handler = createAssistHandler({
-    verifyCaller: async () => ({ ok: true, userId: 'user-1' }), useDailyLimit: async () => true,
-    ...options, recordUsage, log, modelFor: () => createModel({ client, deployment: 'my-model' }),
+    verifyCaller: async () => ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 7 }), useDailyLimit: async () => true,
+    ...options, recordUsage, log, modelFor: (deployment) => createModel({ client, deployment }),
   });
   const send = async (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) =>
     handler(new Request('http://x/', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }));
@@ -45,7 +45,8 @@ const responses = (text: string, status = 'completed'): Reply => ({ json: {
   output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
 } });
 const workItem = { type: 'Bug', title: 'Login fails', description: 'SECRET-DETAIL users see an error' };
-const summary = { feature: 'summary', workItem };
+const projectId = '11111111-1111-4111-8111-111111111111';
+const summary = { feature: 'summary', projectId, workItem };
 
 describe('POST /api/assist', () => {
   test('returns the checked result and token usage', async () => {
@@ -53,10 +54,32 @@ describe('POST /api/assist', () => {
     const reply = await send(summary);
     expect(reply.status).toBe(200);
     expect(reply.jsonBody).toEqual({ result: answer, usage: { inputTokens: 50, outputTokens: 7 } });
-    expect(recordUsage).toHaveBeenCalledWith('summary', { inputTokens: 50, outputTokens: 7 });
+    expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', { inputTokens: 50, outputTokens: 7 });
     expect(calls[0]!.body).toMatchObject({ model: 'my-model', store: false, text: { format: { type: 'json_schema', name: 'summary', strict: true } } });
     expect(calls[0]!.body.instructions).not.toContain('SECRET-DETAIL');
     expect(calls[0]!.body.input).toContain('SECRET-DETAIL');
+  });
+
+  test('uses the model and the limit from the settings', async () => {
+    const useDailyLimit = vi.fn(async () => true);
+    const authorize = vi.fn(async () => ({ ok: true, deployment: 'other-model', dailyLimit: 3 }) as const);
+    const { send, calls } = await setup({ '/responses': responses(JSON.stringify(answer)) }, { authorize, useDailyLimit });
+    await send(summary);
+    expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId);
+    expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3);
+    expect(calls[0]!.body.model).toBe('other-model');
+  });
+
+  test.each([
+    ['403 without access', async () => ({ ok: false, reason: 'no access' }) as const, 403],
+    ['503 when access cannot be checked', async () => { throw new Error('down'); }, 503],
+  ])('answers %s, before it counts the request or calls the model', async (_name, authorize, status) => {
+    const useDailyLimit = vi.fn(async () => true);
+    const { send, calls, log } = await setup({}, { authorize, useDailyLimit });
+    expect((await send(summary)).status).toBe(status);
+    expect(useDailyLimit).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/user-token|SECRET-DETAIL|Ann/);
   });
 
   test('uses Chat Completions for models without Responses support', async () => {
@@ -92,7 +115,7 @@ describe('POST /api/assist', () => {
     const { send, recordUsage } = await setup({ '/responses': { status: 500, json: {} } }, { recordUsage: () => recording });
     let replied = false;
     const reply = send(summary).then((r) => { replied = true; return r; });
-    await vi.waitFor(() => expect(recordUsage).toHaveBeenCalledWith('summary', null));
+    await vi.waitFor(() => expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', null));
     await new Promise((r) => setTimeout(r, 20));
     expect(replied).toBe(false);
     finish();
