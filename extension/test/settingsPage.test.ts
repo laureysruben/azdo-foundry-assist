@@ -77,6 +77,7 @@ test('the client sends the token and checks replies', async () => {
   expect(String(settings.mock.calls[0]![0])).toBe('https://api.test/api/settings?project=p1');
   expect(settings.mock.calls[0]![1]?.method).toBe('PUT');
   expect(JSON.parse(String(settings.mock.calls[0]![1]?.body))).toEqual({ settings: next, version: 'v1' });
+  await expect(make(reply({}, { status: 503 })).saveProjectSettings('p1', next, 'v1')).rejects.toThrow(/Reload/);
   await expect(make(reply({}, { status: 409 })).getOrganizationSettings()).rejects.toThrow(/Someone else/);
   await expect(make(async () => { throw new TypeError('x'); }).getStatus()).rejects.toThrow(/reach/);
 });

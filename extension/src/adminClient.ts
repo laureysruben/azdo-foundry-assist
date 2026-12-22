@@ -17,6 +17,7 @@ const SETTINGS_MESSAGES: Readonly<Record<number, string>> = {
   409: 'Someone else changed the settings in the meantime. Reload the page, then make your change again.',
   413: 'These settings are too long. Use groups instead of many separate people.',
 };
+const SAVE_MESSAGES = { ...SETTINGS_MESSAGES, 503: 'It is not certain that the settings were saved. Reload the page to check.' };
 
 export interface AdminClient {
   getStatus(): Promise<StatusResponse>;
@@ -44,8 +45,8 @@ export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: Adm
     getStatus: () => call('/api/status', statusResponseSchema),
     getUsage: () => call('/api/usage', usageResponseSchema),
     getOrganizationSettings: () => call('/api/settings', organizationSettingsReplySchema, SETTINGS_MESSAGES),
-    saveOrganizationSettings: (settings, version) => call('/api/settings', organizationSettingsReplySchema, SETTINGS_MESSAGES, { settings, version }),
+    saveOrganizationSettings: (settings, version) => call('/api/settings', organizationSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
     getProjectSettings: (projectId) => call(projectPath(projectId), projectSettingsReplySchema, SETTINGS_MESSAGES),
-    saveProjectSettings: (projectId, settings, version) => call(projectPath(projectId), projectSettingsReplySchema, SETTINGS_MESSAGES, { settings, version }),
+    saveProjectSettings: (projectId, settings, version) => call(projectPath(projectId), projectSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
   };
 }

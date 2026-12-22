@@ -1,4 +1,4 @@
-import { organizationSettingsSchema, projectSettingsSchema, type Feature } from '@assist/shared';
+import { FEATURES, organizationSettingsSchema, projectSettingsSchema, type Feature } from '@assist/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { createDirectory } from '../src/directory';
 import type { Caller } from '../src/http';
@@ -9,6 +9,7 @@ const USER = 'aaaaaaaa-1111-4111-8111-111111111111';
 const GROUP = { id: 'bbbbbbbb-1111-4111-8111-111111111111', descriptor: 'Microsoft.TeamFoundation.Identity;S-1-9-TEAM', name: 'Team', isGroup: true };
 const ADMINS = 'Microsoft.TeamFoundation.Identity;S-1-9-1551374245-1204400969-2402986413-2179408616-0-0-0-0-1';
 const caller: Caller = { userId: USER, name: 'Ann', descriptor: 'd;ann', token: 'tok' };
+const pipeline: Caller = { ...caller, descriptor: 'Microsoft.TeamFoundation.ServiceIdentity;org:Build:1' };
 
 describe('policy', () => {
   const setup = (organization: unknown = {}, project: unknown = {}, isOneOf = vi.fn(async () => false)) => createPolicy({
@@ -23,8 +24,12 @@ describe('policy', () => {
   test('allows everything until settings are saved', async () => {
     const policy = setup();
     expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 50 });
-    expect(await policy.authorize(caller, 'review', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 100 });
-    expect(await policy.featuresFor(caller, PROJECT)).toHaveLength(7);
+    expect(await policy.authorize(pipeline, 'review', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 100 });
+    expect(await policy.featuresFor(caller, PROJECT)).toEqual(FEATURES.filter((feature) => feature !== 'review'));
+  });
+
+  test('keeps people out of the review endpoint, where they could avoid limits on other features', async () => {
+    expect(await setup().authorize(caller, 'review', PROJECT)).toEqual({ ok: false, reason: 'not a pipeline' });
   });
 
   test.each<[string, unknown, unknown, boolean]>([
@@ -44,7 +49,7 @@ describe('policy', () => {
   test('limits a feature to a group, but never the reviews of a pipeline', async () => {
     const rule = { access: [GROUP] };
     const settings = { features: { summary: rule, review: rule } };
-    const allowed = async (feature: Feature, member: boolean) => (await setup(settings, {}, vi.fn(async () => member)).authorize(caller, feature, PROJECT)).ok;
+    const allowed = async (feature: Feature, member: boolean) => (await setup(settings, {}, vi.fn(async () => member)).authorize(feature === 'review' ? pipeline : caller, feature, PROJECT)).ok;
     expect([await allowed('summary', false), await allowed('summary', true), await allowed('review', false)]).toEqual([false, true, true]);
   });
 
@@ -57,7 +62,7 @@ describe('policy', () => {
     const policy = setup({ features: { summary: { deployment: 'big' }, gaps: { deployment: 'gone' } }, dailyLimits: { requests: 5, reviews: 6 } });
     expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'big', dailyLimit: 5 });
     expect(await policy.authorize(caller, 'gaps', PROJECT)).toMatchObject({ deployment: 'default-model' });
-    expect(await policy.authorize(caller, 'review', PROJECT)).toMatchObject({ dailyLimit: 6 });
+    expect(await policy.authorize(pipeline, 'review', PROJECT)).toMatchObject({ dailyLimit: 6 });
     expect((await policy.getDefaults()).dailyLimit).toBe(5);
   });
 });
@@ -85,6 +90,15 @@ describe('directory', () => {
     expect(String(fetchFn.mock.calls[0]![0])).toContain(`identityIds=${USER}&queryMembership=ExpandedUp`);
     wait(5 * 60_000);
     await directory.isOneOf(caller, [GROUP]);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  test('asks once when several checks run together, and again after a failure', async () => {
+    const { directory, fetchFn } = setup([GROUP.descriptor]);
+    fetchFn.mockRejectedValueOnce(new Error('offline'));
+    const failed = await Promise.allSettled([directory.isOneOf(caller, [GROUP]), directory.isOneOf(caller, [GROUP])]);
+    expect(failed.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    expect(await Promise.all([directory.isOneOf(caller, [GROUP]), directory.isOneOf(caller, [GROUP])])).toEqual([true, true]);
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 

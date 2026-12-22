@@ -6,7 +6,7 @@ const TIMEOUT_MS = 180_000;
 const replySchema = z.object({ result: reviewResultSchema });
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   401: 'The backend did not accept the identity of this build.',
-  403: 'Reviews are turned off for this project in the Foundry Assist settings, so nothing was reviewed.',
+  403: 'Nothing was reviewed. Reviews are turned off for this project in the Foundry Assist settings, or the backend did not recognize the account of this pipeline. The log of the Function App says which.',
   404: 'The backend does not know this feature yet. Update it first.',
   429: 'The daily limit for reviews is reached.',
 };

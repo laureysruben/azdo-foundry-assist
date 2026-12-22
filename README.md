@@ -162,10 +162,12 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
 window, and repeat steps 4, 5 and 6.
 
-From 0.4 to 0.5, update the **extension first** and the backend right after it. The new backend refuses
-requests from the old extension, because those do not say which project they are for. Version 0.5 asks for
-two more permissions, to read projects and to read people and groups. An organization administrator must
-approve them under Organization settings > Extensions. Until then the old version stays active.
+From 0.4 to 0.5, use this order, because the new backend refuses requests from the old extension:
+
+1. Upload the extension (steps 5 and 6).
+2. Have an organization administrator approve the new permissions under Organization settings > Extensions:
+   reading projects, and reading people and groups. Until then the old version stays active.
+3. Check that the extension shows version 0.5, then update the backend (step 4).
 
 ## Settings
 
@@ -261,7 +263,9 @@ npm run review-stats -w eval -- <organization> <project> <repository>
 - The backend checks the settings for every request and refuses it when it cannot. Hidden buttons are only
   a convenience. Group and administrator membership comes from Azure DevOps.
 - The request itself says which project it is for. Someone who writes their own requests can name another
-  project, so turning a project off is a setting and not a security boundary. Limits on people are one.
+  project, so turning a project off is a setting and not a security boundary. Limits on people are one, and
+  only pipeline accounts can ask for reviews. Someone who can run their own pipeline can still act as one,
+  within the daily limit for reviews.
 - The storage account holds one row per person per day: their Azure DevOps user ID and a count.
   If the count cannot be checked, requests are refused.
 - The backend address is fixed when the extension is built. Extension settings can be changed by

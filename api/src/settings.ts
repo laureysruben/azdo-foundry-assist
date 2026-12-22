@@ -7,9 +7,9 @@ import type { Config } from './config';
 import type { Directory } from './directory';
 import { describeError, failure, forMembers, parseJson, success, type Caller, type IncomingRequest, type Log, type VerifyCaller } from './http';
 import type { Policy } from './policy';
-import { MAX_SETTINGS_LENGTH, type SettingsStore } from './settingsStore';
+import type { SettingsStore } from './settingsStore';
 
-const MAX_BODY_LENGTH = 60_000;
+const MAX_BODY_LENGTH = 250_000;
 const saveOrganizationSchema = saveRequestSchema(organizationSettingsSchema);
 const saveProjectSchema = saveRequestSchema(projectSettingsSchema);
 
@@ -41,7 +41,6 @@ export function createSettingsHandler({ verifyCaller, store, directory, config, 
     const parsed = schema.safeParse(parseJson(body)).data;
     if (!parsed) return failure(400, 'The settings are not valid.');
     const { settings, version } = parsed;
-    if (JSON.stringify(settings).length > MAX_SETTINGS_LENGTH) return failure(413, 'The settings are too long.');
     if (hasUnknownModel(settings, config.deployments)) return failure(400, 'Choose a model from the list.');
     const result = await store.save(projectId, settings, version, caller.name || caller.userId);
     if (result !== 'saved') return failure(409, 'Someone else changed the settings.');

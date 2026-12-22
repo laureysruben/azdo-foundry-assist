@@ -71,13 +71,26 @@ describe('settings store', () => {
     const store = createSettingsStore(table);
     submit.mockRejectedValueOnce(restError(500));
     await expect(store.save(null, defaults, null, 'Ann')).rejects.toThrow();
-    rows.set('organization/current', { document: '{"features":{"summary":{"enabled":"no"}}}', etag: 'x' });
+    rows.set('organization/current', { part0: '{"features":{"summary":{"enabled":"no"}}}', etag: 'x' });
     await expect(store.getOrganization()).rejects.toThrow();
+  });
+
+  test('keeps settings that are longer than one table property', async () => {
+    const store = createSettingsStore(fakeTable().table);
+    const exceptions = Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [`${String(i).padStart(8, '0')}${PROJECT.slice(8)}`, false]));
+    const long = { ...defaults, projects: { enabledByDefault: true, exceptions } };
+    await store.save(null, long, null, 'Ann');
+    expect((await store.getOrganization()).settings).toEqual(long);
+    await store.save(null, defaults, (await store.getOrganization()).version, 'Ann');
+    expect((await store.getOrganization()).settings).toEqual(defaults);
   });
 
   test('describes changes in people and long lists', () => {
     const group = { id: 'x', name: 'Team', descriptor: 'd', isGroup: true };
     expect(describeChanges({ access: null }, { access: [group] })).toEqual(['access: default → Team']);
+    const people = Array.from({ length: 40 }, (_, i) => ({ ...group, id: String(i), name: `Someone with a long name ${i}` }));
+    expect(describeChanges({ access: people }, { access: [...people.slice(1), group] })).toEqual(['access: added Team; removed Someone with a long name 0']);
+    expect(describeChanges({ access: [group] }, { access: [{ ...group, id: 'y' }] })).toEqual(['access: added Team; removed Team']);
     const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [i, true]));
     expect(describeChanges({}, many)).toHaveLength(51);
   });
@@ -130,7 +143,7 @@ describe('settings endpoints', () => {
     ['no version', '', { settings: {} }, 400],
     ['an unknown model', '', { settings: { features: { summary: { deployment: 'huge' } } }, version: null }, 400],
     ['a limit of zero', '', { settings: { dailyLimits: { requests: 0 } }, version: null }, 400],
-    ['a very long body', '', 'x'.repeat(60_000), 413],
+    ['a very long body', '', 'x'.repeat(300_000), 413],
   ])('refuses %s', async (_name, query, body, status) => {
     const { send, store } = setup();
     expect((await send('PUT', query, body)).status).toBe(status);

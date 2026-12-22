@@ -28,7 +28,7 @@ interface DirectoryOptions {
 
 /** Asks Azure DevOps about the caller, with the caller's own token. Throws when it does not know the answer. */
 export function createDirectory({ organization, fetchFn = fetch, now = Date.now }: DirectoryOptions): Directory {
-  const remembered = new Map<string, { readonly groups: ReadonlySet<string>; readonly until: number }>();
+  const remembered = new Map<string, { readonly groups: Promise<ReadonlySet<string>>; readonly until: number }>();
   const name = encodeURIComponent(organization);
 
   const get = async <T>(url: string, token: string, schema: z.ZodType<T>): Promise<T> => {
@@ -49,12 +49,13 @@ export function createDirectory({ organization, fetchFn = fetch, now = Date.now 
     return new Set(self.memberOf.map((descriptor) => descriptor.toLowerCase()));
   };
 
-  const groupsOf = async (caller: Caller): Promise<ReadonlySet<string>> => {
+  const groupsOf = (caller: Caller): Promise<ReadonlySet<string>> => {
     const known = remembered.get(caller.userId);
     if (known && known.until > now()) return known.groups;
-    const groups = await readGroups(caller);
+    const groups = readGroups(caller); // shared by the checks that run at the same time
     if (remembered.size >= MAX_REMEMBERED) remembered.clear();
     remembered.set(caller.userId, { groups, until: now() + REMEMBER_MS });
+    groups.catch(() => { if (remembered.get(caller.userId)?.groups === groups) remembered.delete(caller.userId); });
     return groups;
   };
 

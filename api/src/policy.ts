@@ -6,8 +6,12 @@ import type { SettingsStore } from './settingsStore';
 
 export type Decision =
   | { readonly ok: true; readonly deployment: string; readonly dailyLimit: number }
-  | { readonly ok: false; readonly reason: 'turned off' | 'no access' };
+  | { readonly ok: false; readonly reason: 'turned off' | 'no access' | 'not a pipeline' };
 export type Authorize = (caller: Caller, feature: Feature, projectId: string) => Promise<Decision>;
+
+/** How Azure DevOps describes the build accounts that pipelines run as. */
+const PIPELINE_ACCOUNT = 'microsoft.teamfoundation.serviceidentity;';
+const isPipeline = ({ descriptor }: Caller): boolean => descriptor.toLowerCase().startsWith(PIPELINE_ACCOUNT);
 
 interface PolicyOptions {
   readonly store: Pick<SettingsStore, 'getOrganization' | 'getProject'>;
@@ -23,9 +27,10 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
     return [organization.settings, project.settings];
   };
   const hasAccess = async (caller: Caller, { features }: OrganizationSettings, feature: Feature): Promise<boolean> => {
+    // Reviews take free text, so a person could use them to avoid the limits on other features.
+    if (feature === 'review') return isPipeline(caller);
     const { access } = features[feature];
-    // Pipelines run reviews, and they are not in anyone's group. Projects decide about reviews instead.
-    return feature === 'review' || access === null || directory.isOneOf(caller, access);
+    return access === null || directory.isOneOf(caller, access);
   };
   /** A model that was removed from the Function App settings falls back to the default. */
   const deploymentIn = ({ features }: OrganizationSettings) => (feature: Feature): string => {
@@ -38,7 +43,7 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
   const authorize: Authorize = async (caller, feature, projectId) => {
     const [organization, project] = await readBoth(projectId);
     if (!isEnabled(organization, project, projectId, feature)) return { ok: false, reason: 'turned off' };
-    if (!(await hasAccess(caller, organization, feature))) return { ok: false, reason: 'no access' };
+    if (!(await hasAccess(caller, organization, feature))) return { ok: false, reason: feature === 'review' ? 'not a pipeline' : 'no access' };
     return { ok: true, deployment: deploymentIn(organization)(feature), dailyLimit: limitIn(organization, feature) };
   };
 
