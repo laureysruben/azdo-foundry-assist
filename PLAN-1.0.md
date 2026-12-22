@@ -20,9 +20,9 @@ Markers: **[docs]** documented by Microsoft, **[seen]** used by other published 
 
 **Alternative considered: the backend reviews by itself**, started by a service hook. It needs no
 pipeline or file in each repository. But it needs its own Azure DevOps identity that can read all
-those repositories, a paid license for that identity, and the organization must be connected to the
-same Entra tenant as the backend **[docs]**. Reconsider it if pipeline waiting time or minutes become
-a problem. The review code will not depend on the pipeline, so moving it later stays possible.
+those repositories and a license for that identity. It is possible for us, because our organization is
+connected to the same Entra tenant as the backend **[docs]**. Reconsider it if pipeline waiting time or
+minutes become a problem. The review code will not depend on the pipeline, so moving it later stays possible.
 
 ## Order
 
@@ -40,6 +40,9 @@ Repository context comes before automatic setup on purpose. It changes the pipel
 many repositories first would mean updating all of them again. It also avoids rolling out weak reviews.
 
 ## Spikes
+
+Start with the review task of 0.4.0 on one real pull request, which has not been tried yet. It answers the first half
+of spike 4, and 0.6 and 0.7 build on it.
 
 1. **Group membership.** Can the backend read the caller's groups with their token (`vso.identity`),
    including nested and Entra groups? Can it recognize organization and project administrators?
@@ -148,9 +151,14 @@ Branch policies, and always optional so it never blocks a merge. Per repository 
 
 | Mode | Result |
 |---|---|
-| Every update | Reviews when the pull request opens and after each push |
+| New pull requests (default) | Reviews once, when the pull request opens or stops being a draft. After that only on request |
+| Every update | Also reviews after each push |
 | On request | The policy is shown but only runs when someone starts it (`manualQueueOnly`) **[seen]** |
 | Off | No policy; the button still works if the repository is enabled |
+
+A build policy also starts after each push. In the default mode the task therefore first checks whether it
+already reviewed this pull request, and if so stops without calling the model. That costs a short pipeline run
+but no tokens. A run started with the button always reviews. If the first review failed, the next push tries again.
 
 Draft pull requests do not start the policy **[docs]**. Path filters are available, for example to skip `docs/`.
 
@@ -248,21 +256,26 @@ the setup in a second, small administrator extension. The main extension then do
 
 | Risk | Response |
 |---|---|
-| Cost grows with context | Limits per review, measure first, on request as the default mode |
+| Cost grows with context | Limits per review, measure first, one automatic review per pull request by default |
 | Text in code steers the model | Read-only tools, no internet, no running of code, limited comments, exclusions on every tool |
 | Quotes from repositories a reader cannot open | Only linked repositories, with a warning |
 | Slow reviews or a queue for agents | Shallow checkout, time limit. The free tier is one job and 1,800 minutes per month **[docs]** |
 | A pull request changes its own review pipeline | The policy is advisory; optionally require approval for that file |
 | Spikes fail | Each has a fallback: URL stays in the package, manual setup steps, panel shows "not available here" |
 
-## Decisions needed
+## Decisions (2026-12-22)
 
-1. **Is our Azure DevOps organization connected to the same Entra tenant as the backend?** Decides whether the
-   alternative without pipelines is possible at all.
-2. **Default mode:** on request (proposed) or every update?
-3. **Setup inside the main extension** (proposed while only our team uses it) or in a separate one?
-4. **Budget per month** for Foundry, which decides the model and the limits per review.
-5. **Pilot:** which project and two or three connected repositories?
+| Topic | Decision |
+|---|---|
+| Tenant | Azure DevOps and the backend share one Entra tenant. Reviews still run in pipelines; the backend alternative stays open |
+| Default mode | One automatic review for a new pull request, then on request |
+| Setup | Inside the main extension. Move it to a separate one before going public |
+| Budget | Testing runs on the monthly development credit. Set budgets after measuring real cost. Until then, use strict limits per review and per day |
+| Pilot | One project with several connected repositories, which also suits the tests for 0.9 |
+
+Before the pilot sends real code to the model, check where the model deployment processes data, and whether
+the team may share that code with it. The development credit is for development and testing, so daily use by the team needs
+another subscription.
 
 ## Sources
 
