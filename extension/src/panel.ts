@@ -36,7 +36,7 @@ export function createPanel(root: HTMLElement, { readItem, ask, actions }: Panel
     try {
       const item = await readItem();
       const { result, usage } = await ask(feature, item, signal);
-      const view = await VIEWS[feature](result, item, actions);
+      const view = await VIEWS[feature](result, item, lockedActions);
       if (signal.aborted) return;
       output.replaceChildren(...view);
       status.textContent = describeUsage(usage);
@@ -53,6 +53,22 @@ export function createPanel(root: HTMLElement, { readItem, ask, actions }: Panel
     return button;
   });
   const setBusy = (busy: boolean) => buttons.forEach((button) => { button.disabled = busy; });
+  // A new request would clear the list while items are still being created, and offer the same ones again.
+  const locked = <A extends unknown[], R>(action: (...parameters: A) => Promise<R>) => async (...parameters: A): Promise<R> => {
+    setBusy(true);
+    try {
+      return await action(...parameters);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const lockedActions: Actions = {
+    ...actions,
+    changeFields: locked(actions.changeFields),
+    addCriteria: locked(actions.addCriteria),
+    createChild: locked(actions.createChild),
+    createTestCase: locked(actions.createTestCase),
+  };
   root.replaceChildren(el('div', { className: 'toolbar' }, ...buttons), status, output);
 
   return {

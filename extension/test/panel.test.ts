@@ -44,7 +44,7 @@ test('puts only selected and edited improvements in the form', async () => {
     { field: 'title', text: 'Duplicate', reason: 'x' },
   ] });
   expect(boxes().map((b) => b.checked)).toEqual([true, false]); // the description has an image
-  expect(root.textContent).toContain('removes its images');
+  expect(root.textContent).toContain('removes its formatting');
   root.querySelector('textarea')!.value = 'Edited';
   button('Put selected in the form').click();
   await vi.waitFor(() => expect(statuses()[1]).toMatch(/save the work item/));
@@ -71,6 +71,17 @@ test('a retry after a failure never creates the same item twice', async () => {
   button('Create selected').click();
   await vi.waitFor(() => expect(button('Create selected').disabled).toBe(true));
   expect(acts.createChild.mock.calls.map(([, type, c]) => [type, c.title])).toEqual([['Bug', 'A'], ['Bug', 'B'], ['Bug', 'B']]);
+});
+
+test('blocks new requests while items are being created', async () => {
+  const acts = actions();
+  let finish = () => {};
+  acts.createChild.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ id: 1, url: 'https://x/1' }); }));
+  await open<'children'>('Child items', { items: [{ title: 'A', description: '', acceptanceCriteria: [] }] }, acts);
+  button('Create selected').click();
+  expect(button('Child items').disabled).toBe(true);
+  finish();
+  await vi.waitFor(() => expect(button('Child items').disabled).toBe(false));
 });
 
 test('creates test cases, and asks for a selection first', async () => {

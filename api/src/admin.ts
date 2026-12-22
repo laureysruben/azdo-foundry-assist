@@ -29,6 +29,7 @@ export function createStatusHandler(dependencies: StatusDependencies) {
       return text !== '';
     } catch (error) {
       log('error', 'Model check failed', { deployment, ...describeError(error) });
+      await recordSafely(() => recordUsage(CHECK_FEATURE, deployment, null), log);
       return false;
     }
   };

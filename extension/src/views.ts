@@ -47,7 +47,7 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
       const input = textBox(`New ${FIELD_LABELS[field]}`, text);
       const row = selectable(FIELD_LABELS[field], !rich, [
         el('p', {}, reason),
-        ...(rich ? [el('p', { className: 'warning' }, 'Replacing this field removes its images, links, tables and code.')] : []),
+        ...(rich ? [el('p', { className: 'warning' }, 'Replacing this field removes its formatting, such as images, links, tables, code and numbering.')] : []),
         el('h4', {}, 'Now'),
         el('p', { className: 'before' }, item.text[field]),
         el('h4', {}, 'Suggestion'),

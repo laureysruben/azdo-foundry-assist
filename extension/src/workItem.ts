@@ -13,8 +13,13 @@ const TYPE = 'System.WorkItemType';
 const PROJECT = 'System.TeamProject';
 const AREA = 'System.AreaPath';
 const ITERATION = 'System.IterationPath';
-const HTML_TAG = /<\/?[a-z][^>]*>/i;
-const RICH_CONTENT = /<(img|table|a|pre|code|video)\b|!\[|\]\(/i;
+
+// Fields hold HTML or Markdown. Only tags that the HTML editor writes count, because Markdown can hold text like List<String>.
+const EDITOR_TAG = /<\/?(div|p|br|span|ul|ol|li|b|strong|i|em|u|s|h[1-6]|table|tbody|tr|td|img|a|pre|code|blockquote|font)(\s[^<>]*)?\/?>/i;
+const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
+// Anything beyond plain paragraphs and simple lists is lost when a field is replaced.
+const RICH_HTML = /<(?!\/?(div|p|br|span|ul|li)\b)[a-z]|<li\b[^>]*>(?:(?!<\/li>)[\s\S])*<ul\b/i;
+const RICH_MARKDOWN = /`|\*\*|__|!\[|\]\(|<[a-z]|^\s*(\||#|>|\d+[.)]\s)|^( {4}|\t| +[-*] )/im;
 
 export type WorkItemForm = Pick<IWorkItemFormService, 'getId' | 'getFields' | 'getFieldValues' | 'setFieldValues'>;
 
@@ -53,15 +58,19 @@ export async function readWorkItem(form: WorkItemForm): Promise<OpenWorkItem> {
     text: {
       type: valueOf(TYPE),
       title: stored.title ?? '',
-      description: htmlToText(stored.description ?? ''),
-      reproSteps: htmlToText(stored.reproSteps ?? ''),
-      acceptanceCriteria: htmlToText(stored.acceptanceCriteria ?? ''),
+      description: toText(stored.description),
+      reproSteps: toText(stored.reproSteps),
+      acceptanceCriteria: toText(stored.acceptanceCriteria),
     },
   };
 }
 
-/** True when replacing the field with plain text would lose images, links, tables or code. */
-export const hasRichContent = (item: OpenWorkItem, field: TextField): boolean => RICH_CONTENT.test(item.stored[field] ?? '');
+/** True when replacing the field with plain text would lose formatting, images or links. */
+export function hasRichContent(item: OpenWorkItem, field: TextField): boolean {
+  const stored = item.stored[field] ?? '';
+  if (field === 'title') return false;
+  return (isMarkdown(stored) ? RICH_MARKDOWN : RICH_HTML).test(stored);
+}
 
 /** Puts new texts in the open form. The user still has to save the work item. */
 export async function changeFields(form: WorkItemForm, item: OpenWorkItem, changes: readonly FieldChange[]): Promise<void> {
@@ -84,8 +93,10 @@ async function setFields(form: WorkItemForm, item: OpenWorkItem, values: readonl
   if (Object.values(results).includes(false)) throw new Error('Azure DevOps did not accept every change. Check the fields before saving.');
 }
 
-// Fields can hold HTML or Markdown. Text without a single tag is Markdown, as the HTML editor always adds tags.
-const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !HTML_TAG.test(stored);
+const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !EDITOR_TAG.test(stored.replace(MARKDOWN_CODE, ''));
+
+// Markdown is sent as it is: reading it as HTML would drop text such as <tenant-id>.
+const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToText(stored));
 
 function format(item: OpenWorkItem, field: TextField, text: string): string {
   if (field === 'title') return text.replace(/\s+/g, ' ').trim();

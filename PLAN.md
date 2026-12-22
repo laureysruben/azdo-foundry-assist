@@ -114,11 +114,12 @@ Changed from the first plan: replies are no longer streamed. The hosting platfor
 back anyway, and a complete reply can be checked against a fixed format before it is shown.
 
 ## Phase 3: pull request review
-- Pipeline task triggered by a build validation policy
-- PR summary plus inline comments; re-runs must not duplicate comments
-- Review rules in the repository, read from the target branch so a PR cannot change them
-- File exclusions and diff size limits
-- Advisory at first: it never blocks a merge
+- [x] Pipeline task triggered by a build validation policy
+- [x] PR summary plus inline comments; re-runs do not duplicate comments
+- [x] Review rules in the repository, read from the target branch so a PR cannot change them
+- [x] File exclusions and diff size limits
+- [x] Advisory: it never blocks a merge
+- [ ] Try it on a real pull request. Open question: does the backend accept the build identity's token?
 
 ## Phase 4: team pilot
 - Small evaluation set of our own work items and PRs, run whenever prompts change

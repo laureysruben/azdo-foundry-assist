@@ -7,3 +7,4 @@ coverage/
 .env.*
 !.env.example
 local.settings.json
+extension/FoundryReview/

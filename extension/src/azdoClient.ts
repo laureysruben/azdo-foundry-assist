@@ -44,7 +44,7 @@ export function createAzdoClient({ organization, getToken, fetchFn = fetch }: Az
   };
 
   const create = async (source: OpenWorkItem, type: string, fields: Record<string, string>, link: string): Promise<CreatedItem> => {
-    if (!source.id) throw new Error('Save this work item first, so the new items can be linked to it.');
+    if (!source.id) throw new Error('Save this work item, then run the assistant again. New items need a saved work item to link to.');
     const all = { ...fields, 'System.AreaPath': source.areaPath, 'System.IterationPath': source.iterationPath };
     const operations = [
       ...Object.entries(all).map(([name, value]) => ({ op: 'add', path: `/fields/${name}`, value })),

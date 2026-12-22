@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { WORK_ITEM_FEATURES } from './assist';
 
 /** What the backend can do. Each feature can use its own model and is counted separately. */
-export const FEATURES = [...WORK_ITEM_FEATURES] as const;
+export const FEATURES = [...WORK_ITEM_FEATURES, 'review'] as const;
 export const featureSchema = z.enum(FEATURES);
 export type Feature = z.infer<typeof featureSchema>;
 

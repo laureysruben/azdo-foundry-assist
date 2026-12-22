@@ -1,6 +1,7 @@
 import { app, type InvocationContext } from '@azure/functions';
 import { TableClient } from '@azure/data-tables';
 import { AzureCliCredential, getBearerTokenProvider, ManagedIdentityCredential } from '@azure/identity';
+import type { Feature, Usage } from '@assist/shared';
 import OpenAI from 'openai';
 import { createStatusHandler, createUsageHandler } from './admin';
 import { createAssistHandler } from './assist';
@@ -10,6 +11,7 @@ import { createDailyLimit } from './dailyLimit';
 import { createModel } from './foundry';
 import type { Log } from './http';
 import { verifyCaller } from './identity';
+import { createReviewHandler } from './review';
 import { createUsageLog } from './usage';
 
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
@@ -30,10 +32,12 @@ const tableFor = (name: string) =>
 const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), prices: config.modelPrices });
 
 const modelFor = (deployment: string) => createModel({ client, deployment });
+const limits = tableFor(LIMIT_TABLE);
 const common = {
   verifyCaller: (token: string) => verifyCaller({ token, organization: config.organization }),
-  useDailyLimit: createDailyLimit({ counters: tableFor(LIMIT_TABLE), limit: config.dailySummaryLimit }),
+  useDailyLimit: createDailyLimit({ counters: limits, limit: config.dailySummaryLimit }),
 };
+const useReviewLimit = createDailyLimit({ counters: limits, limit: config.dailyReviewLimit, prefix: 'review-' });
 const logTo =
   (context: InvocationContext): Log =>
   (level, message, details) =>
@@ -42,16 +46,24 @@ const logTo =
 app.setup({ enableHttpStream: true });
 
 // Every handler checks the caller's Azure DevOps identity itself, hence authLevel 'anonymous'.
+const modelDependencies = (context: InvocationContext) => ({
+  ...common,
+  modelFor: (feature: Feature) => modelFor(config.deploymentFor(feature)),
+  recordUsage: (feature: Feature, usage: Usage | null) => usageLog.record(feature, config.deploymentFor(feature), usage),
+  log: logTo(context),
+});
+
 app.http('assist', {
   methods: ['POST'],
   authLevel: 'anonymous',
-  handler: (request, context) =>
-    createAssistHandler({
-      ...common,
-      modelFor: (feature) => modelFor(config.deploymentFor(feature)),
-      recordUsage: (feature, usage) => usageLog.record(feature, config.deploymentFor(feature), usage),
-      log: logTo(context),
-    })(request),
+  handler: (request, context) => createAssistHandler(modelDependencies(context))(request),
+});
+
+// Pipelines share one identity per project, so reviews have their own limit.
+app.http('review', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  handler: (request, context) => createReviewHandler({ ...modelDependencies(context), useDailyLimit: useReviewLimit })(request),
 });
 
 app.http('status', {

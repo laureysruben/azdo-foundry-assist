@@ -2,6 +2,7 @@ import { RestError, type TableClient } from '@azure/data-tables';
 
 const MAX_ATTEMPTS = 10;
 const BACKOFF_STEP_MS = 20;
+const CALL_TIMEOUT_MS = 5_000; // one hanging call must not block the additions waiting behind it
 const NOT_FOUND = 404;
 const ALREADY_EXISTS = 409;
 const CHANGED_MEANWHILE = 412;
@@ -86,7 +87,7 @@ function addCounts(current: Counts, amounts: Counts): Counts {
 
 async function read(table: CounterTable, { partitionKey, rowKey }: CounterKey) {
   try {
-    const entity = await table.getEntity(partitionKey, rowKey);
+    const entity = await table.getEntity(partitionKey, rowKey, { abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
     return { counts: numbersOf(entity), etag: entity.etag };
   } catch (error) {
     if (hasStatus(error, NOT_FOUND)) return null;
@@ -96,9 +97,10 @@ async function read(table: CounterTable, { partitionKey, rowKey }: CounterKey) {
 
 /** Resolves to false when another request changed the counter first. */
 async function save(table: CounterTable, key: CounterKey, counts: Counts, etag: string | undefined): Promise<boolean> {
+  const abortSignal = AbortSignal.timeout(CALL_TIMEOUT_MS);
   try {
-    if (etag) await table.updateEntity({ ...counts, ...key }, 'Replace', { etag });
-    else await table.createEntity({ ...counts, ...key });
+    if (etag) await table.updateEntity({ ...counts, ...key }, 'Replace', { etag, abortSignal });
+    else await table.createEntity({ ...counts, ...key }, { abortSignal });
     return true;
   } catch (error) {
     if (hasStatus(error, ALREADY_EXISTS) || hasStatus(error, CHANGED_MEANWHILE)) return false;

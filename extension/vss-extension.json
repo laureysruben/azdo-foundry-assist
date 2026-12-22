@@ -2,12 +2,13 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "Foundry Assist (preview)",
-  "description": "Improves, splits and summarizes work items with your own Microsoft Foundry model.",
+  "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,
   "categories": [
-    "Azure Boards"
+    "Azure Boards",
+    "Azure Pipelines"
   ],
   "targets": [
     {
@@ -21,6 +22,9 @@
     {
       "path": "dist",
       "addressable": true
+    },
+    {
+      "path": "FoundryReview"
     }
   ],
   "contributions": [
@@ -48,6 +52,17 @@
         "name": "Foundry Assist",
         "uri": "dist/settings.html",
         "order": 100
+      }
+    },
+    {
+      "id": "review-task",
+      "type": "ms.vss-distributed-task.task",
+      "description": "Reviews a pull request",
+      "targets": [
+        "ms.vss-distributed-task.tasks"
+      ],
+      "properties": {
+        "name": "FoundryReview"
       }
     }
   ]

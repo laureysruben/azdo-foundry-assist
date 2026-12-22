@@ -27,6 +27,18 @@ List at most 6 per group, most important first.`,
 };
 
 export function buildPrompt(feature: WorkItemFeature, workItem: WorkItemText): Prompt {
-  const { $schema: _unused, ...schema } = z.toJSONSchema(RESULT_SCHEMAS[feature]);
-  return { instructions: `${COMMON}\n\n${TASKS[feature]}`, input: JSON.stringify(workItem), format: { name: feature, schema } };
+  return { instructions: `${COMMON}\n\n${TASKS[feature]}`, input: JSON.stringify(workItem), format: toFormat(feature, RESULT_SCHEMAS[feature]) };
+}
+
+export function toFormat(name: string, resultSchema: z.ZodType): NonNullable<Prompt['format']> {
+  const { $schema: _unused, ...schema } = z.toJSONSchema(resultSchema);
+  return { name, schema: withoutLimits(schema) as Record<string, unknown> };
+}
+
+/** Strict model output refuses number limits, which zod adds to every integer. */
+function withoutLimits(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withoutLimits);
+  if (typeof node !== 'object' || node === null) return node;
+  const entries = Object.entries(node).filter(([key, value]) => !(['minimum', 'maximum'].includes(key) && typeof value === 'number'));
+  return Object.fromEntries(entries.map(([key, value]) => [key, withoutLimits(value)]));
 }

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ModelPrices } from './usage';
 
 const DEFAULT_DAILY_SUMMARY_LIMIT = 50;
+const DEFAULT_DAILY_REVIEW_LIMIT = 100;
 
 const pricesSchema = z.record(z.string(), z.object({ input: z.number().nonnegative(), output: z.number().nonnegative() }));
 const pricesSettingSchema = z.string().transform((text, context): ModelPrices => {
@@ -21,12 +22,14 @@ const settingsSchema = z.object({
   AZURE_CLIENT_ID: z.string().min(1).optional(),
   AzureWebJobsStorage__accountName: z.string().regex(/^[a-z0-9]{3,24}$/, 'must be a storage account name'),
   DAILY_SUMMARY_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_SUMMARY_LIMIT),
+  DAILY_REVIEW_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_REVIEW_LIMIT),
   MODEL_PRICES: z.preprocess((value) => value || undefined, pricesSettingSchema.optional()),
 });
 
 export interface Config {
   readonly organization: string;
   readonly foundryEndpoint: string;
+  readonly dailyReviewLimit: number;
   readonly deploymentFor: (feature: Feature) => string;
   readonly modelPrices: ModelPrices;
   readonly managedIdentityClientId: string | undefined;
@@ -45,6 +48,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   return {
     organization: parsed.data.AZDO_ORGANIZATION,
     foundryEndpoint: parsed.data.FOUNDRY_ENDPOINT,
+    dailyReviewLimit: parsed.data.DAILY_REVIEW_LIMIT,
     deploymentFor: (feature) => deployments.get(feature) ?? parsed.data.FOUNDRY_DEPLOYMENT,
     modelPrices: parsed.data.MODEL_PRICES ?? {},
     managedIdentityClientId: parsed.data.AZURE_CLIENT_ID,

@@ -25,6 +25,12 @@ test('counts the tokens of a connection test', async () => {
   expect(recordUsage).toHaveBeenCalledExactlyOnceWith('connection test', 'my-model', null);
 });
 
+test('counts a failed connection test', async () => {
+  const recordUsage = vi.fn(async () => undefined);
+  await statusHandler({ recordUsage, modelFor: () => broken })(request());
+  expect(recordUsage).toHaveBeenCalledExactlyOnceWith('connection test', 'my-model', null);
+});
+
 test('reports a broken model without provider details', async () => {
   const reply = await statusHandler({ modelFor: () => broken })(request());
   expect(reply.status).toBe(200);

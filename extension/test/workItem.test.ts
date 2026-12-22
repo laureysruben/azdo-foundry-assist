@@ -81,7 +81,20 @@ test('says when Azure DevOps rejects a value', async () => {
   await expect(changeFields(form, await readWorkItem(form), [{ field: 'title', text: 'N' }])).rejects.toThrow(/did not accept/);
 });
 
-test.each([['<img src=x>', true], ['<div><a href=x>l</a></div>', true], ['![shot](x)', true], ['<div>text</div>', false]])('rich content in %s: %s', async (html, rich) => {
+test('keeps text in angle brackets and indentation in Markdown fields', async () => {
+  const markdown = 'Run `az login --tenant <tenant-id>` then return List<String>\n```\n  <div>x</div>\n```';
+  const { form, values } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: markdown, [CRITERIA]: markdown });
+  const item = await readWorkItem(form);
+  expect(item.text.description).toBe(markdown);
+  await addCriteria(form, item, ['ok']);
+  expect(values[CRITERIA]).toBe(`${markdown}\n\n- ok`);
+});
+
+test.each([
+  ['<img src=x>', true], ['<div><a href=x>l</a></div>', true], ['<ol><li>Open</li></ol>', true], ['<div><b>x</b></div>', true],
+  ['<ul><li>a<ul><li>b</li></ul></li></ul>', true], ['![shot](x)', true], ['```\ncode\n```', true], ['| a | b |', true], ['# Head', true], ['1. one', true], ['- a\n  - b', true],
+  ['<div>text <span>x</span></div><ul><li>a</li><li>b</li></ul>', false], ['Plain\n- a\n- b', false], ['', false],
+])('replacing %j loses formatting: %s', async (html, rich) => {
   const { form } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: html });
   expect(hasRichContent(await readWorkItem(form), 'description')).toBe(rich);
 });

@@ -3,7 +3,7 @@
 Azure DevOps Services extension that uses your own Microsoft Foundry model.
 The assistant sits in the work item form. It can summarize, improve texts, write acceptance criteria,
 split work into child items, write test cases and find gaps. Nothing is saved or created until you
-choose it. See [PLAN.md](PLAN.md).
+choose it. A pipeline task can also review pull requests. See [PLAN.md](PLAN.md).
 
 | Folder | Contents |
 |---|---|
@@ -170,11 +170,40 @@ per feature. Change these app settings on the Function App:
 | Setting | Meaning |
 |---|---|
 | `FOUNDRY_DEPLOYMENT` | The default model deployment |
-| `FOUNDRY_DEPLOYMENT_<FEATURE>` | Another deployment for one feature: `SUMMARY`, `IMPROVE`, `CRITERIA`, `CHILDREN`, `TESTS` or `GAPS`. The model must support structured outputs |
+| `FOUNDRY_DEPLOYMENT_<FEATURE>` | Another deployment for one feature: `SUMMARY`, `IMPROVE`, `CRITERIA`, `CHILDREN`, `TESTS`, `GAPS` or `REVIEW`. The model must support structured outputs |
 | `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
+| `DAILY_REVIEW_LIMIT` | Pull request reviews per day for each pipeline identity (default 100) |
 | `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
 
 Creating the backend again with the Bicep template replaces settings you changed by hand.
+
+## Pull request reviews
+
+1. Add a pipeline, for example `foundry-review.yml` on the main branch:
+
+   ```yaml
+   trigger: none
+   pool:
+     vmImage: ubuntu-latest
+   steps:
+     - checkout: none
+     - task: FoundryReview@0
+   ```
+
+2. Repository settings > Security: give the project's **Build Service** account
+   **Contribute to pull requests**.
+3. Branch policies of the main branch > Build validation: add the pipeline as an **optional** check.
+
+The task comments on at most 10 lines per run and keeps one summary up to date. It does not repeat its
+comments, skips drafts, and never fails the build. Optional settings go in `.foundry-review.json` in the
+root of the **target** branch. A change to it therefore only counts after it is merged:
+
+```json
+{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5 }
+```
+
+Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
+The code in the diff of other files is, so exclude folders that your team may not share with the model.
 
 ## Security notes
 
