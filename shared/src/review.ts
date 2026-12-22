@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { usageSchema } from './assist';
 
+/** Marks the comments of this extension in a pull request. */
+export const COMMENT_PROPERTY = 'FoundryAssist.Key';
+export const SUMMARY_KEY = 'summary';
+
 export const MAX_DIFF_LENGTH = 80_000;
 export const MAX_REVIEW_FILES = 100;
 /** How often the model can look something up before it must answer. */

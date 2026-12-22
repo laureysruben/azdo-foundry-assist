@@ -1,6 +1,6 @@
 import {
-  organizationSettingsReplySchema, projectSettingsReplySchema, statusResponseSchema, usageResponseSchema,
-  type OrganizationSettings, type OrganizationSettingsReply, type ProjectSettings, type ProjectSettingsReply, type StatusResponse, type UsageResponse,
+  organizationSettingsReplySchema, projectSettingsReplySchema, reviewSettingsReplySchema, statusResponseSchema, usageResponseSchema,
+  type OrganizationSettings, type OrganizationSettingsReply, type ProjectSettings, type ProjectSettingsReply, type ReviewSettings, type ReviewSettingsReply, type StatusResponse, type UsageResponse,
 } from '@assist/shared';
 import type { z } from 'zod';
 import { explainStatus, UNREACHABLE } from './backendClient';
@@ -26,6 +26,8 @@ export interface AdminClient {
   saveOrganizationSettings(settings: OrganizationSettings, version: string | null): Promise<OrganizationSettingsReply>;
   getProjectSettings(projectId: string): Promise<ProjectSettingsReply>;
   saveProjectSettings(projectId: string, settings: ProjectSettings, version: string | null): Promise<ProjectSettingsReply>;
+  getReviewSettings(projectId: string): Promise<ReviewSettingsReply>;
+  saveReviewSettings(projectId: string, settings: ReviewSettings, version: string | null): Promise<ReviewSettingsReply>;
 }
 
 export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: AdminClientOptions): AdminClient {
@@ -41,6 +43,7 @@ export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: Adm
     return parsed.data;
   };
   const projectPath = (projectId: string) => `/api/settings?${new URLSearchParams({ project: projectId })}`;
+  const reviewsPath = (projectId: string) => `${projectPath(projectId)}&part=reviews`;
   return {
     getStatus: () => call('/api/status', statusResponseSchema),
     getUsage: () => call('/api/usage', usageResponseSchema),
@@ -48,5 +51,7 @@ export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: Adm
     saveOrganizationSettings: (settings, version) => call('/api/settings', organizationSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
     getProjectSettings: (projectId) => call(projectPath(projectId), projectSettingsReplySchema, SETTINGS_MESSAGES),
     saveProjectSettings: (projectId, settings, version) => call(projectPath(projectId), projectSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
+    getReviewSettings: (projectId) => call(reviewsPath(projectId), reviewSettingsReplySchema, SETTINGS_MESSAGES),
+    saveReviewSettings: (projectId, settings, version) => call(reviewsPath(projectId), reviewSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
   };
 }

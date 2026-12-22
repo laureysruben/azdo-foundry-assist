@@ -2,12 +2,13 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "name": "Foundry Assist (preview)",
   "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,
   "categories": [
     "Azure Boards",
+    "Azure Repos",
     "Azure Pipelines"
   ],
   "targets": [
@@ -18,7 +19,9 @@
   "scopes": [
     "vso.work_write",
     "vso.identity",
-    "vso.project"
+    "vso.project",
+    "vso.code_write",
+    "vso.build_execute"
   ],
   "files": [
     {
@@ -67,6 +70,32 @@
         "name": "Foundry Assist",
         "uri": "dist/project.html",
         "order": 100
+      }
+    },
+    {
+      "id": "review-tab",
+      "type": "ms.vss-web.tab",
+      "description": "Starts an AI review and shows the last result",
+      "targets": [
+        "ms.vss-code-web.pr-tabs"
+      ],
+      "properties": {
+        "name": "AI review",
+        "uri": "dist/pullRequest.html"
+      }
+    },
+    {
+      "id": "review-menu",
+      "type": "ms.vss-web.action",
+      "description": "Starts an AI review of the open pull request",
+      "targets": [
+        "ms.vss-code-web.pull-request-action-menu"
+      ],
+      "properties": {
+        "text": "Review with AI",
+        "title": "Review with AI",
+        "uri": "dist/pullRequest.html",
+        "registeredObjectId": "review-menu"
       }
     },
     {

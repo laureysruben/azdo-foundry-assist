@@ -1,6 +1,6 @@
-import { MAX_REVIEW_FILES } from '@assist/shared';
+import { MAX_REVIEW_FILES, SUMMARY_KEY } from '@assist/shared';
 import { readBlob, type Git } from '../../task/src/git';
-import { SUMMARY_KEY, type Change, type PullRequestClient } from '../../task/src/pullRequest';
+import type { Change, PullRequestClient } from '../../task/src/pullRequest';
 
 const MAX_FILE_BYTES = 300_000;
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { COMMENT_PROPERTY, SUMMARY_KEY } from '../../task/src/pullRequest';
+import { COMMENT_PROPERTY, SUMMARY_KEY } from '@assist/shared';
 
 const API_VERSION = '7.1';
 const PULL_REQUESTS = 50;

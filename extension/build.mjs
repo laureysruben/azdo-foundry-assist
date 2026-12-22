@@ -10,7 +10,7 @@ if (protocol !== 'https:' && hostname !== 'localhost') throw new Error('BACKEND_
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 await build({
-  entryPoints: ['src/main.ts', 'src/settings.ts', 'src/project.ts'],
+  entryPoints: ['src/main.ts', 'src/settings.ts', 'src/project.ts', 'src/pullRequest.ts'],
   outdir: 'dist',
   bundle: true,
   minify: true,

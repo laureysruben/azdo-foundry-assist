@@ -13,7 +13,7 @@ const usage = { days: 30, outcomes: [{ feature: 'improve', shown: 9, accepted: 4
 const status = (ok: boolean) => ({ organization: 'our-org', models: [{ deployment: 'm', features: ['summary'], ok }] });
 const client = (overrides: Partial<AdminClient> = {}): AdminClient => ({
   getStatus: async () => status(true), getUsage: async () => usage,
-  getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), ...overrides,
+  getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), getReviewSettings: vi.fn(), saveReviewSettings: vi.fn(), ...overrides,
 });
 const directory = { getProjects: async () => [], findPeople: async () => [] };
 const clickTest = () => root.querySelector('button')!.click();

@@ -1,0 +1,80 @@
+import { COMMENT_PROPERTY, SUMMARY_KEY } from '@assist/shared';
+import { z } from 'zod';
+import { rootOf, type CallAzdo } from './azdoApi';
+import { isReviewPipeline } from './reviewFile';
+
+const listOf = <T extends z.ZodType>(item: T) => z.object({ value: z.array(item) });
+const definitionsSchema = listOf(z.object({ id: z.number(), process: z.object({ yamlFilename: z.string().optional() }).optional() }));
+const buildSchema = z.object({ id: z.number(), status: z.string().nullish(), result: z.string().nullish() });
+const repositorySchema = z.object({ id: z.guid(), name: z.string(), project: z.object({ id: z.guid(), name: z.string() }) });
+const threadsSchema = listOf(
+  z.object({
+    isDeleted: z.boolean().nullish(),
+    properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
+    comments: z.array(z.object({ content: z.string().nullish() })).nullish(),
+  }),
+);
+
+export interface PullRequestPage {
+  readonly pullRequestId: number;
+  /** An ID, or a name together with the project. */
+  readonly repository: string;
+  readonly project: string;
+}
+export interface ReviewRun {
+  readonly url: string;
+  readonly isRunning: boolean;
+  readonly hasFailed: boolean;
+}
+export type ReviewPipeline = ReturnType<typeof createReviewPipeline>;
+
+export async function findPipelines(call: CallAzdo, projectId: string, repositoryId: string): Promise<readonly number[]> {
+  const query = { repositoryId, repositoryType: 'TfsGit', includeAllProperties: 'true' };
+  const { value } = await call(`${projectId}/_apis/build/definitions`, definitionsSchema, { query });
+  return value.filter(({ process }) => isReviewPipeline(process?.yamlFilename)).map(({ id }) => id);
+}
+
+/** Starts reviews of one pull request and shows how they went. */
+export function createReviewPipeline(call: CallAzdo, organization: string, { pullRequestId, repository, project }: PullRequestPage) {
+  const branch = `refs/pull/${pullRequestId}/merge`;
+  const toRun = (projectName: string, { id, status, result }: z.infer<typeof buildSchema>): ReviewRun => ({
+    url: `${rootOf(organization)}/${encodeURIComponent(projectName)}/_build/results?buildId=${id}`,
+    isRunning: status !== 'completed',
+    hasFailed: status === 'completed' && result !== 'succeeded',
+  });
+  const loadPipeline = async () => {
+    const found = await call(`${encodeURIComponent(project)}/_apis/git/repositories/${encodeURIComponent(repository)}`, repositorySchema);
+    const [pipelineId] = await findPipelines(call, found.project.id, found.id);
+    return { repository: found, pipelineId };
+  };
+  let loaded: ReturnType<typeof loadPipeline> | null = null;
+  const getPipeline = () => (loaded ??= loadPipeline().catch((error: unknown) => {
+    loaded = null; // so that the next call tries again
+    throw error;
+  }));
+
+  return {
+    getProjectId: async (): Promise<string> => (await getPipeline()).repository.project.id,
+    isSetUp: async (): Promise<boolean> => (await getPipeline()).pipelineId !== undefined,
+    /** The pipeline runs on the merged code, which Azure DevOps keeps in its own branch for each pull request. */
+    async start(): Promise<ReviewRun> {
+      const { repository: { project: { id, name } }, pipelineId } = await getPipeline();
+      if (pipelineId === undefined) throw new Error('Reviews are not set up for this repository. A project administrator can do that under Project settings > Foundry Assist.');
+      return toRun(name, await call(`${id}/_apis/build/builds`, buildSchema, { method: 'POST', body: { definition: { id: pipelineId }, sourceBranch: branch } }));
+    },
+    async getLastRun(): Promise<ReviewRun | null> {
+      const { repository: { project: { id, name } }, pipelineId } = await getPipeline();
+      if (pipelineId === undefined) return null;
+      const query = { definitions: String(pipelineId), branchName: branch, $top: '1', queryOrder: 'queueTimeDescending' };
+      const [build] = (await call(`${id}/_apis/build/builds`, listOf(buildSchema), { query })).value;
+      return build ? toRun(name, build) : null;
+    },
+    /** The text of the summary that the review placed in the pull request. */
+    async getSummary(): Promise<string | null> {
+      const { repository: { id, project: { id: projectId } } } = await getPipeline();
+      const { value } = await call(`${projectId}/_apis/git/repositories/${id}/pullRequests/${pullRequestId}/threads`, threadsSchema);
+      const thread = value.find(({ isDeleted, properties }) => !isDeleted && properties?.[COMMENT_PROPERTY]?.$value === SUMMARY_KEY);
+      return thread?.comments?.[0]?.content ?? null;
+    },
+  };
+}

@@ -200,21 +200,35 @@ Creating the backend again with the Bicep template replaces settings you changed
 
 ## Pull request reviews
 
-1. Add a pipeline, for example `foundry-review.yml` on the main branch:
+Project settings > Extensions > **Foundry Assist** lists the repositories of the project. A project administrator:
 
-   ```yaml
-   trigger: none
-   pool:
-     vmImage: ubuntu-latest
-   steps:
-     - checkout: self
-       fetchDepth: 1
-     - task: FoundryReview@0
-   ```
+1. Gives the project's **Build Service** account **Contribute to pull requests** (once, the page links to it).
+2. Selects repositories and **Save and set up selected**. This opens a pull request with `foundry-review.yml`.
+3. Merges it, then selects the repository and the same button again. This creates the pipeline and an
+   **optional** build policy on the default branch.
 
-2. Repository settings > Security: give the project's **Build Service** account
-   **Contribute to pull requests**.
-3. Branch policies of the main branch > Build validation: add the pipeline as an **optional** check.
+| Automatic review | When it reviews |
+|---|---|
+| New pull requests (default) | Once, when the pull request opens or stops being a draft. The pipeline also starts after a push, but then stops without using tokens |
+| Every update | Also after every push |
+| On request | Only when someone asks for it |
+| Off | Never. The backend also refuses requests |
+
+**Review with AI** in the menu of a pull request, and on its **AI review** tab, starts a review at any time, also for a
+draft or a commit that was reviewed before. It needs the permission to queue builds.
+
+Setting up needs the permissions to push a branch, create pipelines and edit policies. To do it by hand instead, add this
+file, a pipeline for it, and an optional build policy:
+
+```yaml
+trigger: none
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    fetchDepth: 1
+  - task: FoundryReview@0
+```
 
 The model sees the changed lines, the linked work items, and `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and
 `README.md` from the target branch. It can also list folders, search and read files in the checked-out code, to find

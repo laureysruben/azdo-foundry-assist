@@ -1,4 +1,4 @@
-import { fieldToText, type ReviewContext } from '@assist/shared';
+import { COMMENT_PROPERTY, fieldToText, type ReviewContext } from '@assist/shared';
 import { z } from 'zod';
 import type { Environment } from './environment';
 
@@ -6,8 +6,6 @@ const API_VERSION = '7.1';
 const MAX_FILE_BYTES = 300_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Marks the threads this task made. */
-export const COMMENT_PROPERTY = 'FoundryAssist.Key';
-export const SUMMARY_KEY = 'summary';
 const ACTIVE = 1;
 const CLOSED = 4;
 const TEXT_COMMENT = 1;

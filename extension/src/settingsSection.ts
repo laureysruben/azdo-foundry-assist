@@ -41,7 +41,7 @@ export async function showSettingsSection<T, R extends Loaded<T>>(root: HTMLElem
   }
 }
 
-function describeHistory(history: History): HTMLElement[] {
+export function describeHistory(history: History): HTMLElement[] {
   if (history.length === 0) return [];
   const rows = history.map(({ at, by, changes }) => [new Date(at).toLocaleString(), by, changes.join('\n')]);
   return [el('h2', {}, 'Latest changes'), table(['When', 'Who', 'What'], rows)];

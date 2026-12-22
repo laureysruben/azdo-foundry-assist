@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MAX_EARLIER_LENGTH, SEVERITIES, type AutoReview, type ReviewComment } from '@assist/shared';
+import { MAX_EARLIER_LENGTH, SEVERITIES, type AutoReview, type ReviewComment, SUMMARY_KEY } from '@assist/shared';
 import type { AskReview } from './backend';
 import { collectContext } from './context';
 import { createExclusions, type IsExcluded } from './exclusions';
@@ -7,7 +7,7 @@ import { collectFiles, type ReviewedFile } from './files';
 import { investigate } from './investigate';
 import { createLookups } from './lookups';
 import { defuse } from './markdown';
-import { SUMMARY_KEY, type OwnThread, type PullRequestClient } from './pullRequest';
+import type { OwnThread, PullRequestClient } from './pullRequest';
 import type { Repository } from './repositories';
 import { parseRules, RULES_PATH } from './rules';
 import { asCode, describeReview, readMarker, toMarker } from './summary';

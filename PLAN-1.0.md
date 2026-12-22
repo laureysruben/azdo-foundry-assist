@@ -144,6 +144,12 @@ past pull requests with known problems, without more false alarms.
 
 ## 0.7 Setup, auto review and button
 
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- *Off* refuses every review. The mode with a button but no automatic review is *On request*.
+- The setup page cannot see whether the build account has its permission, so it always shows where to grant it.
+- The policy covers the default branch. Other branches and path filters can be added to the policy by hand, and are kept.
+- The daily limit still counts for the build account and not for the person who asked.
+
 **Automatic setup.** A list of repositories in the project settings, each with a status and a **Set up** button:
 1. Opens a pull request that adds a small `foundry-review.yml`. It does not push to the main branch directly.
 2. After the merge, creates the pipeline and the branch policy.
