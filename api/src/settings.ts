@@ -1,6 +1,6 @@
 import {
   FEATURES, isEnabled, organizationSettingsSchema, projectIdSchema, projectSettingsSchema, reviewSettingsSchema, saveRequestSchema,
-  type OrganizationSettingsReply, type ProjectSettingsReply, type ReviewSettingsReply,
+  type OrganizationSettingsReply, type ProjectSettingsReply, type ReviewPlan, type ReviewSettingsReply,
 } from '@assist/shared';
 import type { HttpResponseInit } from '@azure/functions';
 import type { Config } from './config';
@@ -102,7 +102,7 @@ export function createReviewPlanHandler({ verifyCaller, policy, log }: AccessDep
     if (!projectId || !repositoryId) return failure(400, 'The project or repository is not valid.');
     try {
       const plan = await policy.planReview(caller, projectId, repositoryId);
-      if (plan.ok) return success({ mode: plan.mode });
+      if (plan.ok) return success({ mode: plan.mode, linked: plan.linked } satisfies ReviewPlan);
       log('info', 'Review refused', { userId: caller.userId, projectId, repositoryId, reason: plan.reason, accountType: caller.descriptor.split(';')[0] });
       return failure(403, 'Reviews are turned off here or not available to you.');
     } catch (error) {

@@ -2,11 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { MAX_LOOKUP_LENGTH, type Lookup } from '@assist/shared';
+import { linkedFolder, MAX_LOOKUP_LENGTH, type Lookup } from '@assist/shared';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createExclusions } from '@assist/shared/files';
 import { createLookups, type RunLookup } from '../src/lookups';
-import { describeFolders, findRepositories, type Repository } from '../src/repositories';
+import { describeFolders, describeLinked, findRepositories, type Repository } from '../src/repositories';
 import { parseRules } from '@assist/shared/files';
 
 // Uses real Git repositories, because the details of its output matter.
@@ -26,6 +26,8 @@ function createRepository(directory: string, files: Record<string, string | Buff
 
 const web = join(root, 's', 'web');
 const isExcluded = createExclusions(parseRules('{"exclude":["private","g\u00e9heim"]}'));
+const API = { id: '1', name: 'API' };
+const BILLING = { id: '2', name: 'Finance/billing' };
 let repositories: readonly Repository[];
 let run: RunLookup;
 const headOf = (directory: string) => git(directory, 'rev-parse', 'HEAD').toString().trim();
@@ -36,22 +38,29 @@ beforeAll(async () => {
     'src/orders.ts': 'export function total(a) {\n  return a;\n}\n', 'src/café.ts': "total('x');\n", 'src/deep/er/est/file.ts': 'x', ':(top)odd.txt': 'odd total(',
     '.env': 'total(SECRET)', 'private/plan.md': 'total(SECRET)', 'dist/bundle.js': `rare ${'z'.repeat(1_000)}\n`.repeat(6_000), 'zz/last.ts': 'rare', 'géheim/a.txt': 'total(SECRET)', 'logo.bin': Buffer.from('total(\0'), 'long.txt': Array.from({ length: 1_000 }, (_, i) => `row ${i + 1} ${'y'.repeat(400)}`).join('\n'),
   }, () => { if (process.platform !== 'win32') symlinkSync('/etc/hosts', join(web, 'link')); });
+  createRepository(join(root, 's', 'left-over'), { 'a.txt': 'Total(SECRET)' });
+  createRepository(join(root, 's', linkedFolder(BILLING.id)), { 'README.md': '# Billing\n\n![logo](x)\nSends invoices.\n', 'src/deep/a.cs': 'Total(2);' });
   createRepository(join(root, 's', 'api'), { 'client.cs': 'Total(1);', 'hidden/a.txt': 'Total(SECRET)', '.foundry-review.json': '{"exclude":["hidden"]}' });
   mkdirSync(join(root, 's', 'not-a-repository'));
   writeFileSync(join(web, 'uncommitted.ts'), 'total(');
-  repositories = await findRepositories({ sourcesDirectory: join(root, 's'), repositoryName: 'Web' }, isExcluded, headOf(web));
+  repositories = await findRepositories({ sourcesDirectory: join(root, 's'), repositoryName: 'Web' }, isExcluded, headOf(web), [API, BILLING, { id: '3', name: 'gone' }]);
   run = createLookups(repositories);
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('finding repositories', () => {
-  test('puts the repository of the pull request first', () => expect(repositories.map(({ name }) => name)).toEqual(['web', 'api']));
+  test('puts the repository of the pull request first', () => expect(repositories.map(({ name }) => name)).toEqual(['web', 'API', 'Finance/billing']));
+  test('says in short what a linked repository holds', async () => {
+    expect(await describeLinked(repositories[2]!)).toBe('Sends invoices.\n. (1)\nsrc (1)');
+    expect(await lookup({ tool: 'search', repository: 'finance/BILLING', query: 'Total(' })).toBe('src/deep/a.cs:1: Total(2);');
+    expect(await lookup({ tool: 'search', repository: 'left-over', query: 'Total(' })).toContain('Unknown repository');
+  });
   test('finds a single checkout', async () => {
-    const found = await findRepositories({ sourcesDirectory: web, repositoryName: 'Web shop' }, isExcluded, headOf(web));
+    const found = await findRepositories({ sourcesDirectory: web, repositoryName: 'Web shop' }, isExcluded, headOf(web), []);
     expect(found.map(({ name }) => name)).toEqual(['Web shop']);
   });
   test.each([['an empty setting', ''], ['a missing folder', join(root, 'none')], ['a folder without this repository', join(root, 's', 'not-a-repository')]])('finds nothing in %s', async (_name, sourcesDirectory) => {
-    expect(await findRepositories({ sourcesDirectory, repositoryName: 'web' }, isExcluded, headOf(web))).toEqual([]);
+    expect(await findRepositories({ sourcesDirectory, repositoryName: 'web' }, isExcluded, headOf(web), [])).toEqual([]);
   });
   test('accepts a merge of the pull request, but not code of another run', async () => {
     const directory = join(root, 'merge');
@@ -61,7 +70,7 @@ describe('finding repositories', () => {
     const [tree] = git(directory, 'rev-parse', 'HEAD^{tree}').toString().split('\n');
     const merge = git(directory, 'commit-tree', tree!, '-p', `${parent}~1`, '-p', parent, '-m', `x\n\nparent ${'1'.repeat(40)}`).toString().trim();
     git(directory, 'reset', '-q', '--hard', merge);
-    const find = (commit: string) => findRepositories({ sourcesDirectory: directory, repositoryName: 'web' }, isExcluded, commit);
+    const find = (commit: string) => findRepositories({ sourcesDirectory: directory, repositoryName: 'web' }, isExcluded, commit, []);
     expect(await find(parent)).toHaveLength(1);
     expect(await find('1'.repeat(40))).toEqual([]);
   });
@@ -96,7 +105,7 @@ describe('lookups', () => {
   test.skipIf(process.platform === 'win32')('does not show a file with a line break in its name', async () => {
     const directory = join(root, 'odd');
     createRepository(directory, { 'keys/x\ny.pem': 'pemsecret' });
-    const [odd] = await findRepositories({ sourcesDirectory: directory, repositoryName: 'odd' }, isExcluded, headOf(directory));
+    const [odd] = await findRepositories({ sourcesDirectory: directory, repositoryName: 'odd' }, isExcluded, headOf(directory), []);
     expect(await createLookups([odd!])({ tool: 'search', repository: '', path: '', query: 'pemsecret', startLine: 0, endLine: 0 })).toBe('No matches.');
   });
 
@@ -119,6 +128,6 @@ describe('lookups', () => {
 
   test('uses the rules of another repository for that repository', async () => {
     expect(await lookup({ tool: 'search', repository: 'API', query: 'Total(' })).toBe('client.cs:1: Total(1);');
-    expect(await lookup({ repository: 'other' })).toBe('Unknown repository. Choose one of: web, api');
+    expect(await lookup({ repository: 'other' })).toBe('Unknown repository. Choose one of: web, API, Finance/billing');
   });
 });

@@ -270,6 +270,18 @@ Other files in the repository can be, not only changed ones, so exclude folders 
 People who can change `foundry-review.yml` in a pull request also control what that build does, like with
 any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
 
+### Other repositories
+
+A change can break code in another repository. Under **Also reads** on the same settings page, choose the repositories
+that reviews of a repository may read, at most 19, or **Link everything in this project**. This changes the pipeline file, so it
+takes a pull request again. The first run then waits until someone chooses **Permit** on the page of that run.
+
+- People who can read the pull request see quotes from the linked repositories, also without access to them.
+- Each linked repository uses the exclusions in its own `.foundry-review.json`.
+- Repositories in another project also need rights for the build account and **Limit job authorization scope to current
+  project** turned off. A project where the assistant is off is never read.
+- When a linked repository cannot be read, the review goes on without it and the log says so.
+
 ## Checking quality
 
 Run the evaluation set before you deploy changed prompts or another model. It uses your own `az login`,
@@ -292,7 +304,7 @@ Compare review settings or models on past pull requests, without posting anythin
 and the source, once with and once without `--diff-only`:
 
 ```bash
-npm run review-local -w eval -- ../my-repository <target-commit> <source-commit>
+npm run review-local -w eval -- ../my-repository <target-commit> <source-commit> --with=../other-repository
 ```
 
 The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve

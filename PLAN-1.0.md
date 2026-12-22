@@ -221,6 +221,10 @@ gaps, child items and improve. Summary stays fast and uses layers 1 and 2 only.
 
 ## 0.9 Linked repositories
 
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- The setup does not suggest links yet. An administrator knows them, or links the whole project.
+- Giving a pipeline access to a repository by API needs one more high permission, so someone chooses *Permit* once.
+
 - An administrator links repositories, for example "web shop uses orders API and shared library". The setup
   suggests links based on package references, submodules and pipeline resources.
 - The setup adds them to the pipeline file. New projects protect repositories by default, so a pipeline

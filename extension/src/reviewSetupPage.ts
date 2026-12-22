@@ -1,6 +1,7 @@
-import { getReviewMode, REVIEW_MODES, type AutoReview, type ReviewSettings, type ReviewSettingsReply } from '@assist/shared';
+import { getLinked, getReviewMode, REVIEW_MODES, type AutoReview, type LinkedRepository, type ReviewSettings, type ReviewSettingsReply } from '@assist/shared';
 import type { AdminClient } from './adminClient';
 import { el, messageOf } from './dom';
+import { createLinkPicker, type LinkPicker } from './linkPicker';
 import { createReviewFile } from './reviewFile';
 import { describeHistory } from './settingsSection';
 import { getStatus, type RepositorySetup, type ReviewSetup, type SetupStatus } from './reviewSetup';
@@ -21,6 +22,7 @@ interface Row {
   readonly repository: RepositorySetup;
   readonly box: HTMLInputElement;
   readonly mode: HTMLSelectElement;
+  readonly links: LinkPicker;
   readonly status: HTMLElement;
 }
 interface PageOptions {
@@ -33,22 +35,22 @@ interface PageOptions {
 export async function showReviewSetup(root: HTMLElement, { client, setup, projectId }: PageOptions): Promise<void> {
   const load = async (message = '') => {
     try {
-      const [reply, repositories] = await Promise.all([client.getReviewSettings(projectId), setup.load()]);
-      show(reply, repositories, message);
+      const [reply, repositories, linkable] = await Promise.all([client.getReviewSettings(projectId), setup.load(), setup.loadLinkable()]);
+      show(reply, repositories, linkable, message);
     } catch (error) {
       root.replaceChildren(heading(), el('p', {}, messageOf(error)));
     }
   };
 
-  const show = (reply: ReviewSettingsReply, repositories: readonly RepositorySetup[], message: string) => {
+  const show = (reply: ReviewSettingsReply, repositories: readonly RepositorySetup[], linkable: readonly LinkedRepository[], message: string) => {
     const pool = el('input', { type: 'text', value: reply.settings.pool ?? '', maxLength: 100 });
-    const rows = repositories.map((repository) => createRow(repository, reply.settings));
+    const rows = repositories.map((repository) => createRow(repository, reply.settings, linkable, projectId));
     const apply = el('button', { type: 'button' }, 'Save and set up selected');
     const remove = el('button', { type: 'button', className: 'secondary' }, 'Remove from selected');
     const status = el('p', { role: 'status' }, message);
     const form = el('fieldset', {},
       el('label', { className: 'field' }, 'Agent pool (empty for the agents that Microsoft hosts)', pool),
-      el('table', {}, el('thead', {}, el('tr', {}, ...['Repository', 'Automatic review', 'Status'].map((text) => el('th', { scope: 'col' }, text)))), el('tbody', {}, ...rows.map(toTableRow))),
+      el('table', {}, el('thead', {}, el('tr', {}, ...['Repository', 'Automatic review', 'Also reads', 'Status'].map((text) => el('th', { scope: 'col' }, text)))), el('tbody', {}, ...rows.map(toTableRow))),
       el('div', { className: 'toolbar row' }, apply, remove),
     );
 
@@ -71,8 +73,7 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
     apply.addEventListener('click', () => {
       const selected = getSelected();
       const settings = readSettings(reply.settings, pool, selected);
-      const file = createReviewFile(settings.pool);
-      void runSelected(selected, 'Saving…', async () => { await client.saveReviewSettings(projectId, settings, reply.version); }, (row) => setUp(setup, row, file));
+      void runSelected(selected, 'Saving…', async () => { await client.saveReviewSettings(projectId, settings, reply.version); }, (row) => setUp(setup, row, createReviewFile(settings.pool, row.links.value())));
     });
     remove.addEventListener('click', () => {
       const selected = getSelected();
@@ -113,19 +114,22 @@ async function setUp(setup: ReviewSetup, { repository, mode }: Row, file: string
 const withoutMismatch = ({ policies }: RepositorySetup, mode: AutoReview) =>
   policies.map((policy) => (policy.isEnabled ? { ...policy, isEnabled: mode !== 'off', settings: { ...policy.settings, manualQueueOnly: mode === 'request' } } : policy));
 
-function createRow(repository: RepositorySetup, settings: ReviewSettings): Row {
+function createRow(repository: RepositorySetup, settings: ReviewSettings, linkable: readonly LinkedRepository[], projectId: string): Row {
   const saved = getReviewMode(settings, repository.id);
   const box = el('input', { type: 'checkbox', ariaLabel: `Select ${repository.name}` });
   const mode = el('select', { ariaLabel: `Automatic review of ${repository.name}` }, ...REVIEW_MODES.map((value) => el('option', { value, selected: value === saved }, MODE_NAMES[value])));
-  mode.addEventListener('change', () => { box.checked = true; }); // the policy must follow the new choice
+  const select = () => { box.checked = true; };
+  const linked = getLinked(settings, repository.id);
+  const links = createLinkPicker({ repository, projectId, linked, linkable, onChange: select });
+  mode.addEventListener('change', select); // the policy must follow the new choice
   const link = repository.setupUrl ? [' ', el('a', { href: repository.setupUrl, target: '_blank', rel: 'noopener' }, 'Open pull request')] : [];
-  return { repository, box, mode, status: el('span', {}, STATUS_NAMES[getStatus(repository, saved, createReviewFile(settings.pool))], ...link) };
+  return { repository, box, mode, links, status: el('span', {}, STATUS_NAMES[getStatus(repository, saved, createReviewFile(settings.pool, linked))], ...link) };
 }
-const toTableRow = ({ repository, box, mode, status }: Row) => el('tr', {}, el('td', {}, el('label', {}, box, ` ${repository.name}`)), el('td', {}, mode), el('td', {}, status));
+const toTableRow = ({ repository, box, mode, links, status }: Row) => el('tr', {}, el('td', {}, el('label', {}, box, ` ${repository.name}`)), el('td', {}, mode), el('td', {}, links.element), el('td', {}, status));
 
 /** Only the selected ones, because only their policies follow the new choice. */
 function readSettings(old: ReviewSettings, pool: HTMLInputElement, rows: readonly Row[]): ReviewSettings {
-  const modes = rows.map(({ repository, mode }) => [repository.id.toLowerCase(), { mode: mode.value as AutoReview }]);
+  const modes = rows.map(({ repository, mode, links }) => [repository.id.toLowerCase(), { mode: mode.value as AutoReview, linked: [...links.value()] }]);
   return { ...old, pool: pool.value.trim() || null, repositories: { ...old.repositories, ...Object.fromEntries(modes) } };
 }
 

@@ -131,7 +131,7 @@ describe('settings endpoints', () => {
 
   test('keeps the review settings of a project apart from its other settings', async () => {
     const { send, store } = setup({ organizationAdmin: false });
-    const settings = { pool: 'Our agents', repositories: { [PROJECT]: { mode: 'every' } } };
+    const settings = { pool: 'Our agents', repositories: { [PROJECT]: { mode: 'every', linked: [] } } };
     expect((await send('PUT', `?project=${PROJECT}&part=reviews`, { settings, version: null })).jsonBody).toMatchObject({ settings, history: [{ by: 'Ann' }] });
     expect((await store.getProject(PROJECT)).version).toBeNull();
     expect((await send('GET', `?project=${PROJECT}&part=other`)).status).toBe(400);
@@ -182,7 +182,7 @@ test('tells a pipeline how to review, or refuses', async () => {
   const ask = async (planReview: Parameters<typeof createReviewPlanHandler>[0]['policy']['planReview'], query = `?project=${PROJECT}&repository=${PROJECT}`) =>
     createReviewPlanHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), policy: { featuresFor: vi.fn(), planReview }, log: vi.fn() })(
       new Request(`http://x/api/review/plan${query}`, { headers: { authorization: 'Bearer t' } }));
-  expect((await ask(async () => ({ ok: true, mode: 'every' }))).jsonBody).toEqual({ mode: 'every' });
+  expect((await ask(async () => ({ ok: true, mode: 'every', linked: [] }))).jsonBody).toEqual({ mode: 'every', linked: [] });
   expect((await ask(async () => ({ ok: false, reason: 'turned off' }))).status).toBe(403);
   expect((await ask(async () => { throw new Error('down'); })).status).toBe(503);
   expect((await ask(vi.fn(), `?project=${PROJECT}`)).status).toBe(400);

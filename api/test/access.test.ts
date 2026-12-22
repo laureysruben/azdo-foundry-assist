@@ -61,8 +61,16 @@ describe('policy', () => {
     expect(await policy.featuresFor(caller, PROJECT, PROJECT)).not.toContain('review');
     expect(await policy.featuresFor(caller, PROJECT, other)).toContain('review');
     expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: false, reason: 'turned off' });
-    expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first' });
+    expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first', linked: [] });
     expect(await policy.planReview(caller, PROJECT, other)).toEqual({ ok: false, reason: 'not a pipeline' });
+  });
+
+  test('leaves out linked repositories of a project where the assistant is off', async () => {
+    const OFF = '99999999-9999-4999-8999-999999999999';
+    const link = (id: string, projectId: string, name: string) => ({ id, projectId, name, branch: 'refs/heads/main' });
+    const linked = [link(GROUP.id, PROJECT, 'api'), link(OFF, OFF, 'Secret/plans')];
+    const policy = setup({ projects: { exceptions: { [OFF]: false } } }, {}, undefined, { repositories: { [PROJECT]: { linked } } });
+    expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: true, mode: 'first', linked: [{ id: GROUP.id, name: 'api' }] });
   });
 
   test('refuses by failing when membership is unknown', async () => {

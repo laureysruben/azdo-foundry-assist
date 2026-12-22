@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_REPOSITORIES } from '@assist/shared';
+import { linkedFolder, MAX_LINKED, type ReviewPlan } from '@assist/shared';
 import type { Environment } from './environment';
 import { createExclusions, type IsExcluded } from '@assist/shared/files';
 import { createGit, readBlob, type Git } from './git';
@@ -10,6 +10,8 @@ const MAX_FILE_BYTES = 300_000;
 const MAX_FOLDERS = 150;
 const MAX_FOLDERS_LENGTH = 6_000;
 const FOLDER_DEPTH = 3;
+const MAX_ABOUT_LENGTH = 200;
+const MAX_LINKED_FOLDERS_LENGTH = 500;
 
 /** A checked-out repository that the model can look into. */
 export interface Repository {
@@ -22,10 +24,11 @@ export interface Repository {
 /**
  * Finds the repositories that the pipeline checked out, the one with the pull request first.
  * With one repository the code is in the folder itself; with several, each has its own folder.
+ * An agent can still have folders of earlier runs, so only linked repositories are used.
  * Returns nothing when the pipeline did not check out the code of this pull request.
  */
-export async function findRepositories(environment: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded, sourceCommit: string): Promise<readonly Repository[]> {
-  const found = await openRepositories(environment, isExcluded);
+export async function findRepositories(environment: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded, sourceCommit: string, linked: ReviewPlan['linked']): Promise<readonly Repository[]> {
+  const found = await openRepositories(environment, isExcluded, linked);
   // An agent can still have the code of an earlier run.
   return found[0] && (await holdsCommit(found[0], sourceCommit)) ? found : [];
 }
@@ -38,7 +41,7 @@ async function holdsCommit({ git, commit }: Repository, sourceCommit: string): P
   return header.split('\n').includes(`parent ${sourceCommit}`);
 }
 
-async function openRepositories({ sourcesDirectory, repositoryName }: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded): Promise<readonly Repository[]> {
+async function openRepositories({ sourcesDirectory, repositoryName }: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded, linked: ReviewPlan['linked']): Promise<readonly Repository[]> {
   const hasGit = (directory: string) => existsSync(join(directory, '.git'));
   if (!sourcesDirectory || !existsSync(sourcesDirectory)) return [];
   if (hasGit(sourcesDirectory)) return [await openRepository(repositoryName, sourcesDirectory, isExcluded)];
@@ -47,8 +50,13 @@ async function openRepositories({ sourcesDirectory, repositoryName }: Pick<Envir
   const names = readdirSync(sourcesDirectory).filter((name) => hasGit(join(sourcesDirectory, name)));
   const self = names.find(isSelf);
   if (!self) return [];
-  const others = names.filter((name) => name !== self).sort().slice(0, MAX_REPOSITORIES - 1);
-  return Promise.all([self, ...others].map((name) => openRepository(name, join(sourcesDirectory, name), name === self ? isExcluded : null)));
+  const others = await Promise.all(linked.slice(0, MAX_LINKED).map(async ({ id, name }) => {
+    // The setup names the folder after the ID. In a file made by hand it has the name of the repository.
+    const folder = names.find((candidate) => candidate === linkedFolder(id)) ?? names.find((candidate) => candidate !== self && candidate.toLowerCase() === name.toLowerCase());
+    // Without code when its checkout failed. The rest can still be reviewed.
+    return folder ? openRepository(name, join(sourcesDirectory, folder), null).catch(() => null) : null;
+  }));
+  return [await openRepository(self, join(sourcesDirectory, self), isExcluded), ...others.filter((repository) => repository !== null)];
 }
 
 /** Without exclusions of its own, a repository uses the rules it holds itself. */
@@ -61,16 +69,24 @@ export async function openRepository(name: string, directory: string, isExcluded
 }
 
 /** The first levels of folders with the number of files in each, so the model knows where to look. */
-export async function describeFolders({ git, commit, isExcluded }: Repository): Promise<string> {
+export async function describeFolders({ git, commit, isExcluded }: Repository, depth = FOLDER_DEPTH): Promise<string> {
   const { code, output } = await git('ls-tree', '-r', '-z', '--name-only', commit);
   if (code !== 0) return '';
   const counts = new Map<string, number>();
   for (const path of output.toString('utf8').split('\0')) {
     if (!path || isExcluded(path)) continue;
-    const folder = path.split('/').slice(0, -1).slice(0, FOLDER_DEPTH).join('/') || '.';
+    const folder = path.split('/').slice(0, -1).slice(0, depth).join('/') || '.';
     counts.set(folder, (counts.get(folder) ?? 0) + 1);
   }
   const lines = [...counts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([folder, count]) => `${folder} (${count})`);
   const shown = lines.length > MAX_FOLDERS ? [...lines.slice(0, MAX_FOLDERS), `and ${lines.length - MAX_FOLDERS} more folders`] : lines;
   return shown.join('\n').slice(0, MAX_FOLDERS_LENGTH);
+}
+
+/** One line about a linked repository and its top folders, because this goes along with every question. */
+export async function describeLinked(repository: Repository): Promise<string> {
+  const { git, commit, isExcluded } = repository;
+  const [readme, folders] = await Promise.all([isExcluded('README.md') ? null : readBlob(git, commit, 'README.md', MAX_FILE_BYTES), describeFolders(repository, 1)]);
+  const about = (readme ?? '').split(/\r?\n/).map((line) => line.trim()).find((line) => /^\p{L}/u.test(line)) ?? '';
+  return `${about.slice(0, MAX_ABOUT_LENGTH)}\n${folders.slice(0, MAX_LINKED_FOLDERS_LENGTH)}`.trim();
 }

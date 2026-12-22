@@ -7,7 +7,7 @@
   "category": "Utility",
   "visibility": ["Build"],
   "author": "Foundry Assist",
-  "version": { "Major": 0, "Minor": 6, "Patch": 0 },
+  "version": { "Major": 0, "Minor": 9, "Patch": 0 },
   "minimumAgentVersion": "3.232.1",
   "instanceNameFormat": "Review pull request",
   "inputs": [],

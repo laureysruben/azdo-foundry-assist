@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MAX_EARLIER_LENGTH, SEVERITIES, type AutoReview, type ReviewComment, SUMMARY_KEY } from '@assist/shared';
+import { MAX_EARLIER_LENGTH, SEVERITIES, type ReviewComment, type ReviewPlan, SUMMARY_KEY } from '@assist/shared';
 import type { AskReview } from './backend';
 import { collectContext } from './context';
 import { createExclusions, type IsExcluded } from '@assist/shared/files';
@@ -22,10 +22,10 @@ const MAX_EVIDENCE_LENGTH = 200;
 
 interface ReviewOptions {
   readonly client: PullRequestClient;
-  readonly getMode: () => Promise<AutoReview>;
+  readonly getPlan: () => Promise<ReviewPlan>;
   readonly ask: AskReview;
   /** Finds the code that the pipeline checked out. */
-  readonly findRepositories: (isExcluded: IsExcluded, sourceCommit: string) => Promise<readonly Repository[]>;
+  readonly findRepositories: (isExcluded: IsExcluded, sourceCommit: string, linked: ReviewPlan['linked']) => Promise<readonly Repository[]>;
   /** The newest commit when this run started, or empty. */
   readonly startCommit?: string;
   /** Someone asked for this review, so it also runs for drafts and for commits that were reviewed before. */
@@ -33,8 +33,8 @@ interface ReviewOptions {
   readonly log: (message: string) => void;
 }
 
-export async function reviewPullRequest({ client, getMode, ask, findRepositories, startCommit = '', isRequested: isStartedByHand, log }: ReviewOptions): Promise<void> {
-  const [details, mode] = await Promise.all([client.getDetails(), getMode()]);
+export async function reviewPullRequest({ client, getPlan, ask, findRepositories, startCommit = '', isRequested: isStartedByHand, log }: ReviewOptions): Promise<void> {
+  const [details, { mode, linked }] = await Promise.all([client.getDetails(), getPlan()]);
   // In this mode the policy never starts by itself, so someone asked for this run.
   const isRequested = isStartedByHand || mode === 'request';
   if (details.isDraft && !isRequested) return log('This pull request is a draft, so it was not reviewed.');
@@ -56,8 +56,10 @@ export async function reviewPullRequest({ client, getMode, ask, findRepositories
   if (files.length === 0) return log('There are no files to review.');
 
   const isFollowUp = others !== null;
-  const repositories = await findRepositories(isExcluded, details.sourceCommit);
+  const repositories = await findRepositories(isExcluded, details.sourceCommit, linked);
   if (repositories.length === 0) log('The code of this pull request is not checked out, so only the changed lines are reviewed.');
+  const missing = linked.filter(({ name }) => !repositories.some((repository) => repository.name === name));
+  if (repositories.length > 0 && missing.length > 0) log(`These linked repositories are not checked out, so they were not searched: ${missing.map(({ name }) => name).join(', ')}. Check the pipeline file and the permissions of the build account.`);
   const investigation = await investigate({
     ask,
     runLookup: repositories.length > 0 ? createLookups(repositories) : null,

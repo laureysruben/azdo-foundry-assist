@@ -2,6 +2,7 @@
 import { reviewSettingsSchema, type ReviewSettings } from '@assist/shared';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createAzdoApi } from '../src/azdoApi';
+import { createLinkPicker } from '../src/linkPicker';
 import { createReviewFile } from '../src/reviewFile';
 import { createReviewSetup } from '../src/reviewSetup';
 import { showReviewSetup } from '../src/reviewSetupPage';
@@ -9,6 +10,7 @@ import { showReviewSetup } from '../src/reviewSetupPage';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const WEB = '22222222-2222-4222-8222-222222222222';
 const API = '33333333-3333-4333-8333-333333333333';
+const BILLING = '44444444-4444-4444-8444-444444444444';
 const file = createReviewFile(null);
 const MAIN = [{ repositoryId: WEB, refName: 'refs/heads/main' }];
 
@@ -18,6 +20,8 @@ function fakeAzureDevOps(start: { files?: Record<string, string>; staleBranch?: 
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const handle = (method: string, path: string, query: URLSearchParams, body: any): Response => {
     const [, repository = '', rest = ''] = /git\/repositories\/([^/]+)\/?(.*)$/.exec(path) ?? [];
+    const inProject = (id: string, name: string, extra = {}) => ({ id, name, defaultBranch: 'refs/heads/main', project: { id: PROJECT, name: 'My Project' }, ...extra });
+    if (path === '/our-org/_apis/git/repositories') return json({ value: [inProject(BILLING, 'billing', { defaultBranch: 'refs/heads/develop', project: { id: BILLING, name: 'Finance' } }), inProject(WEB, 'web shop'), inProject(API, 'api'), inProject(PROJECT, 'old', { isDisabled: true })] });
     if (path.endsWith('/git/repositories')) return json({ value: [{ id: WEB, name: 'web shop', defaultBranch: 'refs/heads/main' }, { id: API, name: 'api', defaultBranch: 'refs/heads/main' }, { id: PROJECT, name: 'old', isDisabled: true }] });
     if (rest === 'items') return world.files[repository] === undefined ? json({ message: 'TF401174: not found' }, 404) : json({ content: world.files[repository] });
     if (rest === 'refs') return json({ value: [{ name: 'refs/heads/main-old', objectId: 'wrong' }, { name: 'refs/heads/main', objectId: 'tip' }] });
@@ -96,7 +100,7 @@ describe('the review setup page', () => {
     select('web shop', 'request');
     click('Save and set up selected');
     await vi.waitFor(() => expect(message()).toBe('web shop: Working'));
-    expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request' }, [API]: { mode: 'every' } });
+    expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request', linked: [] }, [API]: { mode: 'every', linked: [] } });
     expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isBlocking: false, settings: { manualQueueOnly: true, filenamePatterns: ['/src/*'] } });
     select('web shop', 'off');
     click('Save and set up selected');
@@ -141,7 +145,59 @@ describe('the review setup page', () => {
     click('Save and set up selected');
     await vi.waitFor(() => expect(message()).toContain('merge this pull request'));
     expect(world.policies.map(({ settings }) => settings.manualQueueOnly)).toEqual([true, true]);
-    expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request' } });
+    expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request', linked: [] } });
+  });
+
+  test('links other repositories, and asks for a new pipeline file', async () => {
+    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: file } });
+    const client = await open(setup);
+    const cell = row('web shop').querySelectorAll('td')[2]!;
+    const box = (name: string) => [...cell.querySelectorAll('label')].find((label) => label.textContent!.trim() === name)!.querySelector('input')!;
+    const press = (text: string) => [...cell.querySelectorAll('button')].find((button) => button.textContent === text)!.click();
+    press('Choose');
+    expect([...cell.querySelectorAll('label')].map((label) => label.textContent!.trim())).toEqual(['api', 'Finance/billing']);
+    press('Link everything in this project');
+    expect(cell.querySelector('.warning')!.textContent).toBe('');
+    box('Finance/billing').click();
+    expect(cell.querySelector('.warning')!.textContent).toContain('administrator must');
+    expect(cell.querySelector('span')!.textContent).toBe('api, Finance/billing');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toContain('merge this pull request'));
+    const linked = [{ id: API, projectId: PROJECT, name: 'api', branch: 'refs/heads/main' }, { id: BILLING, projectId: BILLING, name: 'Finance/billing', branch: 'refs/heads/develop' }];
+    expect(client.saveReviewSettings.mock.calls[0]![1].repositories[WEB]).toEqual({ mode: 'first', linked });
+    const content: string = world.pushes[0].commits[0].changes[0].newContent.content;
+    expect(content).toContain(`resources:
+  repositories:
+    - repository: linked1
+      type: git
+      name: "api"
+      ref: "refs/heads/main"
+    - repository: linked2
+      type: git
+      name: "Finance/billing"
+      ref: "refs/heads/develop"
+pool:`);
+    expect(content).toContain(`  - checkout: linked2
+    fetchDepth: 1
+    path: s/linked-${BILLING}
+    continueOnError: true
+  - task: FoundryReview@0`);
+  });
+
+  test('allows no more links than a review can read', async () => {
+    const link = (index: number) => ({ id: `${String(index).padStart(8, '0')}-0000-4000-8000-000000000000`, projectId: BILLING, name: `Finance/r${index}`, branch: 'refs/heads/main' });
+    const picker = createLinkPicker({ repository: { id: WEB, name: 'web shop' }, projectId: PROJECT, linked: Array.from({ length: 19 }, (_, i) => link(i)), linkable: Array.from({ length: 90 }, (_, i) => link(i)), onChange: vi.fn() });
+    root.append(picker.element);
+    picker.element.querySelector('button')!.click();
+    expect(picker.element.textContent).toContain('more. Use the filter.');
+    const filter = picker.element.querySelector<HTMLInputElement>('input[type=text]')!;
+    filter.value = 'R88';
+    filter.dispatchEvent(new Event('input'));
+    const boxes = [...picker.element.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
+    expect(boxes).toHaveLength(20);
+    boxes[19]!.click();
+    expect(picker.element.textContent).toContain('At most 19');
+    expect(picker.value()).toHaveLength(19);
   });
 
   test('is not working without a policy on the default branch', async () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { LOOKUP_TOOLS } from './assist';
+import { MAX_REPOSITORIES } from './review';
 import { FEATURES, featureSchema, type Feature } from './admin';
 
 const MAX_PEOPLE = 100;
@@ -67,21 +68,39 @@ export const REVIEW_MODES = ['first', 'every', 'request', 'off'] as const;
 export const reviewModeSchema = z.enum(REVIEW_MODES);
 export type AutoReview = z.infer<typeof reviewModeSchema>;
 
+/** One less than a review can look into, because the repository of the pull request counts too. */
+export const MAX_LINKED = MAX_REPOSITORIES - 1;
+// The name and branch end up in a pipeline file, where this starts an expression.
+const pipelineText = z.string().min(1).max(400).refine((text) => !text.includes('${{'), 'not allowed in a pipeline');
+/** Another repository that reviews may look into, for example because it uses this one. */
+export const linkedRepositorySchema = z.object({
+  id: projectIdSchema,
+  projectId: projectIdSchema,
+  /** "Repository", or "Project/Repository" when it is in another project. */
+  name: pipelineText,
+  branch: pipelineText,
+});
+/** Where the pipeline puts a linked repository. Names can be the same in two projects. */
+export const linkedFolder = (id: string): string => `linked-${id}`;
+export type LinkedRepository = z.infer<typeof linkedRepositorySchema>;
+
 /** How pull requests in a project are reviewed. Saved apart from the other settings of the project. */
 export const reviewSettingsSchema = z.object({
   /** An agent pool of your own. Null uses the agents that Microsoft hosts. */
   pool: z.string().trim().min(1).max(100).nullable().default(null),
   /** Repositories that are not listed follow the default. */
   repositories: z
-    .record(projectIdSchema, z.object({ mode: reviewModeSchema.default('first') }))
+    .record(projectIdSchema, z.object({ mode: reviewModeSchema.default('first'), linked: z.array(linkedRepositorySchema).max(MAX_LINKED).default([]) }))
     .refine((repositories) => Object.keys(repositories).length <= MAX_PROJECTS, 'too many repositories')
     .default({}),
 });
 export type ReviewSettings = z.infer<typeof reviewSettingsSchema>;
 export const getReviewMode = ({ repositories }: ReviewSettings, repositoryId: string): AutoReview => repositories[repositoryId.toLowerCase()]?.mode ?? 'first';
+export const getLinked = ({ repositories }: ReviewSettings, repositoryId: string): readonly LinkedRepository[] => repositories[repositoryId.toLowerCase()]?.linked ?? [];
 
 /** What a pipeline must know before it starts a review. */
-export const reviewPlanSchema = z.object({ mode: reviewModeSchema });
+export const reviewPlanSchema = z.object({ mode: reviewModeSchema, linked: z.array(linkedRepositorySchema.pick({ id: true, name: true })).default([]) });
+export type ReviewPlan = z.infer<typeof reviewPlanSchema>;
 
 const version = z.string().max(200).nullable();
 const historySchema = z.array(z.object({ at: z.string(), by: z.string(), changes: z.array(z.string()) }));

@@ -1,4 +1,4 @@
-import { FEATURES, getReviewMode, isEnabled, type AutoReview, type Feature, type OrganizationSettings, type ProjectSettings } from '@assist/shared';
+import { FEATURES, getLinked, getReviewMode, isEnabled, type AutoReview, type Feature, type OrganizationSettings, type ProjectSettings, type ReviewPlan } from '@assist/shared';
 import type { Config } from './config';
 import type { Directory } from './directory';
 import type { Caller } from './http';
@@ -52,9 +52,13 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
 
   return {
     authorize,
-    async planReview(caller: Caller, projectId: string, repositoryId: string): Promise<{ readonly ok: true; readonly mode: AutoReview } | Extract<Decision, { ok: false }>> {
-      const [decision, mode] = await Promise.all([authorize(caller, 'review', projectId, repositoryId), getMode(projectId, repositoryId)]);
-      return decision.ok ? { ok: true, mode } : decision;
+    async planReview(caller: Caller, projectId: string, repositoryId: string): Promise<({ readonly ok: true } & ReviewPlan) | Extract<Decision, { ok: false }>> {
+      const [decision, { settings }] = await Promise.all([authorize(caller, 'review', projectId, repositoryId), store.getReviews(projectId)]);
+      if (!decision.ok) return decision;
+      const linked = getLinked(settings, repositoryId);
+      // Code of a project where the assistant is off must not reach the model.
+      const isAllowed = await Promise.all(linked.map(async (link) => isEnabled(...(await readBoth(link.projectId)), link.projectId, 'review')));
+      return { ok: true, mode: getReviewMode(settings, repositoryId), linked: linked.filter((_link, index) => isAllowed[index]).map(({ id, name }) => ({ id, name })) };
     },
     /** What this person can use in the project. "Review" means that they can start one, which their own Azure DevOps permissions decide. */
     async featuresFor(caller: Caller, projectId: string, repositoryId?: string): Promise<Feature[]> {

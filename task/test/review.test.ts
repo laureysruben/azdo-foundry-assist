@@ -67,8 +67,8 @@ const asModel = (answerReview: Answer) => (async (mode, { review, findings }) =>
   result: mode === 'verify' ? { verdicts: findings.map((_, finding) => ({ finding, correct: true, reason: '' })) } : { ...(await answerReview(review)), requests: [] },
   usage: { inputTokens: 1_000, outputTokens: 100 },
 })) as AskReview;
-const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; mode?: AutoReview; repositories?: Repository[]; startCommit?: string; log?: (message: string) => void } = {}) =>
-  reviewPullRequest({ client, getMode: async () => options.mode ?? 'every', ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], startCommit: options.startCommit, isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
+const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; mode?: AutoReview; repositories?: Repository[]; linked?: { id: string; name: string }[]; startCommit?: string; log?: (message: string) => void } = {}) =>
+  reviewPullRequest({ client, getPlan: async () => ({ mode: options.mode ?? 'every', linked: options.linked ?? [] }), ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], startCommit: options.startCommit, isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
 const inline = (world: World) => world.threads.filter((t) => t.threadContext);
 const a = { base: { '/src/a.ts': 'one\ntwo\nthree' }, source: { '/src/a.ts': 'one\nTWO\nthree' }, changes: [edit('/src/a.ts')] };
 
@@ -320,6 +320,6 @@ test('the backend client explains refusals', async () => {
 
 test('the backend client asks how to review this repository', async () => {
   const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ mode: 'every' }));
-  expect(await createReviewClient('https://api.test', environment, fetchFn).getMode()).toBe('every');
+  expect(await createReviewClient('https://api.test', environment, fetchFn).getPlan()).toEqual({ mode: 'every', linked: [] });
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/review/plan?project=proj&repository=repo');
 });

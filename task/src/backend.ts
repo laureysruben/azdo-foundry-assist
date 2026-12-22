@@ -1,4 +1,4 @@
-import { reviewPlanSchema, reviewStepReplySchema, type AutoReview, type ReviewAnswer, type ReviewMode, type ReviewStepRequest, type Usage } from '@assist/shared';
+import { reviewPlanSchema, reviewStepReplySchema, type ReviewAnswer, type ReviewMode, type ReviewPlan, type ReviewStepRequest, type Usage } from '@assist/shared';
 import type { Environment } from './environment';
 
 const TIMEOUT_MS = 180_000;
@@ -18,8 +18,8 @@ export interface ReviewReply<M extends ReviewMode> {
 export type AskReview = <M extends ReviewMode>(mode: M, question: Question) => Promise<ReviewReply<M>>;
 
 export interface ReviewClient {
-  /** When this repository wants reviews. Fails when it wants none. */
-  readonly getMode: () => Promise<AutoReview>;
+  /** When this repository wants reviews, and where else they may look. Fails when it wants none. */
+  readonly getPlan: () => Promise<ReviewPlan>;
   readonly ask: AskReview;
 }
 
@@ -36,9 +36,9 @@ export function createReviewClient(backendUrl: string, { token, projectId, repos
     return response.json();
   };
   return {
-    async getMode() {
+    async getPlan() {
       const query = new URLSearchParams({ project: projectId, repository: repositoryId });
-      return reviewPlanSchema.parse(await send(`/api/review/plan?${query}`)).mode;
+      return reviewPlanSchema.parse(await send(`/api/review/plan?${query}`));
     },
     async ask<M extends ReviewMode>(mode: M, question: Question) {
       return reviewStepReplySchema(mode).parse(await send('/api/review/step', { ...question, mode, projectId, repositoryId })) as ReviewReply<M>;

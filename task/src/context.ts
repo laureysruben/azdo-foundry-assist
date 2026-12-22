@@ -1,7 +1,7 @@
 import type { ReviewContext } from '@assist/shared';
 import type { IsExcluded } from '@assist/shared/files';
 import type { PullRequestClient } from './pullRequest';
-import { describeFolders, type Repository } from './repositories';
+import { describeFolders, describeLinked, type Repository } from './repositories';
 
 const CONVENTION_FILES = ['/AGENTS.md', '/CLAUDE.md', '/CONTRIBUTING.md', '/README.md'];
 const MAX_CONVENTION_LENGTH = 6_000;
@@ -22,7 +22,7 @@ export async function collectContext({ client, repositories, isExcluded, targetC
       log(`The linked work items could not be read, so they were left out. ${error instanceof Error ? error.message : ''}`);
       return [];
     }),
-    Promise.all(repositories.map(async (repository) => ({ name: repository.name, folders: await describeFolders(repository) }))),
+    Promise.all(repositories.map(async (repository, index) => ({ name: repository.name, folders: await (index === 0 ? describeFolders : describeLinked)(repository) }))),
   ]);
   const conventions = files.flatMap(({ path, text }) => (text ? [{ path, text: text.slice(0, MAX_CONVENTION_LENGTH) }] : []));
   return { repositories: described, conventions, workItems };

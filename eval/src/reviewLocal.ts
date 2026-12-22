@@ -12,12 +12,14 @@ import { createLocalPullRequest } from './localPullRequest';
 
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 const TIMEOUT_MS = 120_000;
-const USAGE = 'Usage: npm run review-local -w eval -- <folder of the clone> <target branch or commit> <source branch or commit> [--diff-only]';
+const USAGE = 'Usage: npm run review-local -w eval -- <folder of the clone> <target branch or commit> <source branch or commit> [--diff-only] [--with=<folder of a linked clone>]...';
+const WITH = '--with=';
 
 /** Reviews two commits of a local clone with the same steps as the pipeline, and shows the result here. */
 async function run(): Promise<void> {
   const isDiffOnly = process.argv.includes('--diff-only');
   const [folder, base, head] = process.argv.slice(2).filter((argument) => !argument.startsWith('--'));
+  const linked = process.argv.filter((argument) => argument.startsWith(WITH)).map((argument) => resolve(process.env.INIT_CWD ?? '.', argument.slice(WITH.length)));
   const { FOUNDRY_ENDPOINT: endpoint, FOUNDRY_DEPLOYMENT: deployment } = process.env;
   if (!folder || !base || !head) throw new Error(USAGE);
   if (!endpoint || !deployment) throw new Error('Set FOUNDRY_ENDPOINT and FOUNDRY_DEPLOYMENT, and sign in with az login.');
@@ -34,8 +36,8 @@ async function run(): Promise<void> {
   await reviewPullRequest({
     client,
     ask,
-    getMode: async () => 'request',
-    findRepositories: async (isExcluded) => (isDiffOnly ? [] : [await openRepository(basename(directory), directory, isExcluded, sourceCommit)]),
+    getPlan: async () => ({ mode: 'request', linked: [] }),
+    findRepositories: async (isExcluded) => (isDiffOnly ? [] : Promise.all([openRepository(basename(directory), directory, isExcluded, sourceCommit), ...linked.map((other) => openRepository(basename(other), other, null))])),
     isRequested: true,
     log: console.log,
   });

@@ -1,4 +1,4 @@
-import type { AutoReview } from '@assist/shared';
+import type { AutoReview, LinkedRepository } from '@assist/shared';
 import { z } from 'zod';
 import { AzdoError, rootOf, type CallAzdo } from './azdoApi';
 import { isSameFile, REVIEW_FILE } from './reviewFile';
@@ -76,6 +76,16 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
   return {
     /** Where an administrator gives the build account its permission. */
     permissionsUrl: `${rootOf(organization)}/${encodeURIComponent(project.name)}/_settings/repositories?_a=permissions`,
+
+    /** Every repository in the organization that this person can read, the ones in this project first. */
+    async loadLinkable(): Promise<readonly LinkedRepository[]> {
+      const { value } = await call('_apis/git/repositories', listOf(repositorySchema.extend({ project: z.object({ id: z.guid(), name: z.string() }) })));
+      const isHere = (projectId: string) => projectId.toLowerCase() === project.id.toLowerCase();
+      return value
+        .flatMap(({ id, name, defaultBranch, isDisabled, project: owner }) =>
+          isDisabled || !defaultBranch ? [] : [{ id: id.toLowerCase(), projectId: owner.id.toLowerCase(), name: isHere(owner.id) ? name : `${owner.name}/${name}`, branch: defaultBranch }])
+        .sort((a, b) => Number(isHere(b.projectId)) - Number(isHere(a.projectId)) || a.name.localeCompare(b.name));
+    },
 
     async load(): Promise<readonly RepositorySetup[]> {
       const [repositories, policies, pullRequests] = await Promise.all([
