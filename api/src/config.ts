@@ -21,7 +21,7 @@ const settingsSchema = z.object({
   AZURE_CLIENT_ID: z.string().min(1).optional(),
   AzureWebJobsStorage__accountName: z.string().regex(/^[a-z0-9]{3,24}$/, 'must be a storage account name'),
   DAILY_SUMMARY_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_SUMMARY_LIMIT),
-  MODEL_PRICES: pricesSettingSchema.optional(),
+  MODEL_PRICES: z.preprocess((value) => value || undefined, pricesSettingSchema.optional()),
 });
 
 export interface Config {

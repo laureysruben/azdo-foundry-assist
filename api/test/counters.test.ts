@@ -112,3 +112,10 @@ describe('usage log', () => {
     expect((await log.report()).rows).toHaveLength(0);
   });
 });
+
+test('loses nothing when many additions arrive together', async () => {
+  const { table, rows } = fakeTable();
+  const [a, b] = [createCounters(table), createCounters(table)]; // two instances sharing one table
+  await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).add({ partitionKey: 'd', rowKey: 'r' }, { count: 1 })));
+  expect([...rows.values()]).toEqual([expect.objectContaining({ count: 40 })]);
+});

@@ -22,6 +22,7 @@ test('lets one feature use another model', () => {
 });
 
 test('reads model prices', () => {
+  expect(loadConfig({ ...valid, MODEL_PRICES: '' }).modelPrices).toEqual({});
   expect(loadConfig({ ...valid, MODEL_PRICES: '{"m":{"input":1,"output":2}}' }).modelPrices).toEqual({ m: { input: 1, output: 2 } });
 });
 

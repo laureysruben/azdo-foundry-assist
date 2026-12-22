@@ -1,7 +1,7 @@
 import { RestError, type TableClient } from '@azure/data-tables';
 
-const MAX_ATTEMPTS = 8;
-const MAX_BACKOFF_MS = 40;
+const MAX_ATTEMPTS = 10;
+const BACKOFF_STEP_MS = 20;
 const NOT_FOUND = 404;
 const ALREADY_EXISTS = 409;
 const CHANGED_MEANWHILE = 412;
@@ -34,17 +34,31 @@ export function createCounters(table: CounterTable): Counters {
     return tableReady;
   };
 
+  // Additions to one counter wait for each other here, so that only other instances can get in between.
+  const queues = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(name: string, task: () => Promise<T>): Promise<T> => {
+    const turn = (queues.get(name) ?? Promise.resolve()).then(task, task);
+    queues.set(name, turn);
+    const forget = () => {
+      if (queues.get(name) === turn) queues.delete(name);
+    };
+    turn.then(forget, forget);
+    return turn;
+  };
+
+  const add = async (key: CounterKey, amounts: Counts, allow: (current: Counts) => boolean) => {
+    await ensureTable();
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const current = await read(table, key);
+      if (!allow(current?.counts ?? {})) return false;
+      if (await save(table, key, addCounts(current?.counts ?? {}, amounts), current?.etag)) return true;
+      await pause(Math.random() * BACKOFF_STEP_MS * (attempt + 1));
+    }
+    throw new Error('The counter kept changing');
+  };
+
   return {
-    async add(key, amounts, allow = () => true) {
-      await ensureTable();
-      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-        const current = await read(table, key);
-        if (!allow(current?.counts ?? {})) return false;
-        if (await save(table, key, addCounts(current?.counts ?? {}, amounts), current?.etag)) return true;
-        await pause(Math.random() * MAX_BACKOFF_MS);
-      }
-      throw new Error('The counter kept changing');
-    },
+    add: (key, amounts, allow = () => true) => inTurn(JSON.stringify([key.partitionKey, key.rowKey]), () => add(key, amounts, allow)),
     async listSince(partitionKey) {
       await ensureTable();
       const rows: CounterRow[] = [];
