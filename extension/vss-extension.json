@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "azdo-foundry-assist",
+  "publisher": "your-publisher",
+  "version": "0.0.1",
+  "name": "Foundry Assist (preview)",
+  "description": "Summarizes work items with your own Microsoft Foundry model.",
+  "public": false,
+  "categories": ["Azure Boards"],
+  "targets": [{ "id": "Microsoft.VisualStudio.Services.Cloud" }],
+  "scopes": ["vso.work"],
+  "files": [{ "path": "dist", "addressable": true }],
+  "contributions": [
+    {
+      "id": "work-item-summary",
+      "type": "ms.vss-work-web.work-item-form-group",
+      "description": "Summarizes the open work item",
+      "targets": ["ms.vss-work-web.work-item-form"],
+      "properties": { "name": "AI summary", "uri": "dist/summary.html", "height": 220 }
+    }
+  ]
+}

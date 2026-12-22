@@ -1,0 +1,11 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "",
+    "AZDO_ORGANIZATION": "your-organization",
+    "FOUNDRY_ENDPOINT": "https://your-resource.openai.azure.com/openai/v1/",
+    "FOUNDRY_DEPLOYMENT": "your-deployment"
+  },
+  "Host": { "CORS": "https://your-publisher.gallerycdn.vsassets.io" }
+}

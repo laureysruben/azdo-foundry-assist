@@ -1,0 +1,106 @@
+# Azure DevOps + Foundry assistant: plan
+
+Working name: `azdo-foundry-assist` (pick the product name before any public listing).
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Audience | Our own team first; a public Marketplace listing is possible later |
+| Platform | Azure DevOps Services only. Azure DevOps Server is out of scope |
+| AI | Our own Microsoft Foundry resource, through `/openai/v1/` |
+| Backend | Azure Functions (TypeScript) in our tenant, using managed identity |
+| First features | Backlog help and pull request review |
+| Not now | Chat agent, coding agent, prototypes, release management, timesheets, billing |
+
+## Architecture
+
+    Extension UI (React) --user's Azure DevOps token--> Azure Function --managed identity--> Foundry
+    PR review pipeline task --Azure service connection--> Foundry
+
+- The extension stores only the backend URL and preferences. No keys: collection-level
+  extension data is readable by every user of the extension.
+- The Function accepts one configured organization and checks the caller's token by calling
+  Azure DevOps. It must reject anonymous identities as well as invalid tokens.
+- `getAppToken()` is simpler, but its signing secret is shared by all installations, so it
+  would not suit customer-hosted backends later.
+- The browser reads and writes work items with the user's own permissions. The backend
+  never writes to Azure DevOps.
+- The model only proposes changes. A person accepts each field before it is saved.
+
+## Phase 0: prove the risky parts
+
+Goal: a button on a work item sends its title and description to the Function and
+streams back a summary from Foundry.
+
+### Needed first (manual)
+- [ ] Azure DevOps test project, with permission to install extensions
+- [ ] Marketplace publisher (a private extension still needs one)
+- [ ] Foundry resource with one model deployment; note its name and region
+- [ ] Azure subscription access to create a Function App and assign roles
+- [ ] Command-line tools: `az`, `tfx-cli`, Azure Functions Core Tools
+
+### Build
+- [x] npm workspaces: `extension/`, `api/`, `shared/` (request and response schemas), `infra/`
+- [x] Extension: one work item form group; read-only work item scope (`vso.work`)
+- [x] API: `POST /api/summarize` with schema validation and an input size limit
+- [x] Token check, with unit tests for valid, invalid, anonymous and wrong-organization callers
+- [x] Foundry client: Responses API, falling back to Chat Completions if unsupported
+- [ ] Bicep: written, not yet compiled or deployed
+- [ ] Publish privately and share only with our organization
+
+### Questions the spike must answer
+1. Can the Function verify an extension user's token and organization reliably?
+2. Which origin does the extension call from, and does CORS work with it?
+3. Does streaming work from Foundry through the Function to the extension?
+4. Does managed identity work with our chosen model, without any API key?
+5. What do tokens, cost and response time look like for a typical work item?
+
+### Findings so far
+- Question 1: with an invalid token, an organization with public projects answers 200 with an
+  anonymous identity, so the backend checks the identity and not only the status. Still to test
+  live: a real member's token, and a real user from another organization.
+- The panel uses plain TypeScript for now. `azure-devops-ui` requires React 16, so decide on
+  React and a component library when phase 2 needs real UI.
+
+### Done when
+- The summary streams in a real work item in the test project
+- Requests with an invalid, anonymous or wrong-organization token are rejected
+- No Foundry key exists in the code, extension storage or app settings
+- The answers to the five questions are recorded in this file
+
+If question 1 fails, use `getAppToken()` for the team version and revisit before going public.
+
+## Phase 1: team setup
+- Settings page: backend URL, model per feature, "Test connection"
+- Limits per user; token use and estimated cost per feature
+- Logs contain metadata only, never work item text or code
+
+## Phase 2: backlog
+- Improve a work item, with a field-by-field comparison before saving
+- Acceptance criteria, child stories and test cases
+- Gaps: missing dependencies, edge cases and open questions
+- Summary split into decisions, open questions and action items
+- Needs the work item write scope, which the organization must approve again
+
+## Phase 3: pull request review
+- Pipeline task triggered by a build validation policy
+- PR summary plus inline comments; re-runs must not duplicate comments
+- Review rules in the repository, read from the target branch so a PR cannot change them
+- File exclusions and diff size limits
+- Advisory at first: it never blocks a merge
+
+## Phase 4: team pilot
+- Small evaluation set of our own work items and PRs, run whenever prompts change
+- Track suggestions accepted, edited and rejected, and review comments marked useful
+
+## Only if we go public
+One-click deployment, onboarding docs, privacy and support pages, pricing, product name.
+
+## Risks
+| Risk | Response |
+|---|---|
+| Prompt injection from work items or PRs | Treat as untrusted text; no automatic writes; escape output |
+| Sensitive code sent to the model | Exclusions; check the deployment's region and data terms |
+| Runaway cost | Input limits, per-user limits, budget alert |
+| Noisy PR comments | Few, high-confidence comments; measure usefulness |

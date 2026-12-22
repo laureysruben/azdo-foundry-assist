@@ -1,0 +1,1 @@
+{"name":"@assist/api","version":"0.0.1","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@assist/shared":"^0.0.1","@azure/functions":"^4.17.1","@azure/identity":"^4.14.1","openai":"^7.80.0","zod":"^4.6.7"}}

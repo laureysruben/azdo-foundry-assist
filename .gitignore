@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-package/
+coverage/
+*.vsix
+.env
+.env.*
+!.env.example
+local.settings.json
