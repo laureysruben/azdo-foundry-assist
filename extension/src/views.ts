@@ -1,10 +1,12 @@
-import type { AssistResult, TextField, WorkItemFeature } from '@assist/shared';
+import type { AssistResult, Feedback, TextField, WorkItemFeature } from '@assist/shared';
 import type { ChildItem, ChildTypes, CreatedItem, TestCase } from './azdoClient';
 import { el, messageOf } from './dom';
 import { hasRichContent, type FieldChange, type OpenWorkItem } from './workItem';
 
-/** What the views can do to Azure DevOps. */
+/** What the views can do outside the panel. */
 export interface Actions {
+  /** Counts how many suggestions were shown and used. */
+  track(feedback: Feedback): void;
   changeFields(item: OpenWorkItem, changes: readonly FieldChange[]): Promise<void>;
   addCriteria(item: OpenWorkItem, criteria: readonly string[]): Promise<void>;
   getChildTypes(item: OpenWorkItem): Promise<ChildTypes>;
@@ -55,7 +57,7 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
       ]);
       return { ...row, value: () => ({ field, text: input.value }) };
     });
-    return applyOnce(rows, 'Put selected in the form', (values) => actions.changeFields(item, values));
+    return applyOnce(rows, 'Put selected in the form', trackerFor('improve', actions), (values) => actions.changeFields(item, values));
   },
 
   criteria: ({ criteria }, item, actions) => {
@@ -64,7 +66,7 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
       const input = textBox('Criterion', text);
       return { ...selectable('Use', true, [input]), value: () => input.value };
     });
-    return applyOnce(rows, 'Add selected to the form', (values) => actions.addCriteria(item, values));
+    return applyOnce(rows, 'Add selected to the form', trackerFor('criteria', actions), (values) => actions.addCriteria(item, values));
   },
 
   children: async ({ items }, item, actions) => {
@@ -78,7 +80,7 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
       const row = selectable('Create', true, [title, description, ...section('Acceptance criteria', child.acceptanceCriteria)]);
       return { ...row, value: () => ({ ...child, title: title.value, description: description.value }) };
     });
-    return [el('label', {}, 'Create as ', type), ...createEach(rows, 'Create selected', (child) => actions.createChild(item, type.value, child))];
+    return [el('label', {}, 'Create as ', type), ...createEach(rows, 'Create selected', trackerFor('children', actions), (child) => actions.createChild(item, type.value, child))];
   },
 
   tests: ({ testCases }, item, actions) => {
@@ -88,7 +90,7 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
       const steps = el('ol', {}, ...test.steps.map(({ action, expected }) => el('li', {}, expected ? `${action} → ${expected}` : action)));
       return { ...selectable('Create', true, [title, steps]), value: () => ({ ...test, title: title.value }) };
     });
-    return createEach(rows, 'Create selected test cases', (test) => actions.createTestCase(item, test));
+    return createEach(rows, 'Create selected test cases', trackerFor('tests', actions), (test) => actions.createTestCase(item, test));
   },
 };
 
@@ -113,20 +115,37 @@ function section(heading: string, lines: readonly string[]): HTMLElement[] {
   return lines.length === 0 ? [] : [el('h3', {}, heading), el('ul', {}, ...lines.map((line) => el('li', {}, line)))];
 }
 
+type Track = (counts: Omit<Feedback, 'feature'>) => void;
+const trackerFor = (feature: WorkItemFeature, actions: Actions): Track => (counts) => actions.track({ feature, ...counts });
+
+/** Counts all rows as shown. The returned function counts used rows, and whether the user edited them first. */
+function countSuggestions<T>(rows: readonly Row<T>[], track: Track): (used: readonly Row<T>[]) => void {
+  const originals = new Map(rows.map((row) => [row, JSON.stringify(row.value())]));
+  track({ shown: rows.length });
+  return (used) => {
+    const edited = used.filter((row) => JSON.stringify(row.value()) !== originals.get(row)).length;
+    track({ accepted: used.length - edited, edited });
+  };
+}
+
 /** One button that hands over all selected rows together. */
-function applyOnce<T>(rows: readonly Row<T>[], label: string, apply: (values: readonly T[]) => Promise<void>): HTMLElement[] {
+function applyOnce<T>(rows: readonly Row<T>[], label: string, track: Track, apply: (values: readonly T[]) => Promise<void>): HTMLElement[] {
+  const countUsed = countSuggestions(rows, track);
   return withButton(rows, label, async (selected) => {
     await apply(selected.map((row) => row.value()));
+    countUsed(selected);
     rows.forEach((row) => { row.checkbox.disabled = true; });
     return IN_FORM;
   });
 }
 
 /** Creates the selected rows one by one. Created rows are locked, so a retry never creates them twice. */
-function createEach<T>(rows: readonly Row<T>[], label: string, create: (value: T) => Promise<CreatedItem>): HTMLElement[] {
+function createEach<T>(rows: readonly Row<T>[], label: string, track: Track, create: (value: T) => Promise<CreatedItem>): HTMLElement[] {
+  const countUsed = countSuggestions(rows, track);
   return withButton(rows, label, async (selected) => {
     for (const row of selected) {
       const { id, url } = await create(row.value());
+      countUsed([row]);
       row.checkbox.disabled = true;
       row.note.replaceChildren(' Created ', el('a', { href: url, target: '_blank', rel: 'noopener' }, `#${id}`));
     }

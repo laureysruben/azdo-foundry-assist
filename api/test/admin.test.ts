@@ -48,15 +48,17 @@ test.each([
   expect(modelFor).not.toHaveBeenCalled();
 });
 
+const outcomes = [{ feature: 'improve', shown: 3, accepted: 1, edited: 1 }];
+
 test('returns usage to members only', async () => {
   const report = { days: 30, rows: [] };
   const usageLog = { record: vi.fn(), report: vi.fn(async () => report) };
-  expect((await createUsageHandler({ verifyCaller: member, usageLog, log: vi.fn() })(request())).jsonBody).toEqual(report);
-  expect((await createUsageHandler({ verifyCaller: stranger, usageLog, log: vi.fn() })(request())).status).toBe(401);
+  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).jsonBody).toEqual({ ...report, outcomes });
+  expect((await createUsageHandler({ verifyCaller: stranger, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).status).toBe(401);
   expect(usageLog.report).toHaveBeenCalledTimes(1);
 });
 
 test('says when usage cannot be read', async () => {
   const usageLog = { record: vi.fn(), report: async () => { throw new Error('down'); } };
-  expect((await createUsageHandler({ verifyCaller: member, usageLog, log: vi.fn() })(request())).status).toBe(503);
+  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).status).toBe(503);
 });

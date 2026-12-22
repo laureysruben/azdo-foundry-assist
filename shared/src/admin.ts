@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { WORK_ITEM_FEATURES } from './assist';
+import { outcomeSchema } from './feedback';
 
 /** What the backend can do. Each feature can use its own model and is counted separately. */
 export const FEATURES = [...WORK_ITEM_FEATURES, 'review'] as const;
@@ -16,6 +17,7 @@ export type StatusResponse = z.infer<typeof statusResponseSchema>;
 
 export const usageResponseSchema = z.object({
   days: z.number(),
+  outcomes: z.array(outcomeSchema).default([]),
   rows: z.array(
     z.object({
       feature: z.string(),

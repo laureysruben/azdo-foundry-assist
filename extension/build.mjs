@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const TASK_FOLDER = 'FoundryReview'; // must match the task contribution in vss-extension.json
@@ -33,5 +33,9 @@ await build({
 });
 // The agent must read the bundle as CommonJS, whatever folder it is in.
 await writeFile(`${TASK_FOLDER}/package.json`, '{ "type": "commonjs" }\n');
-await cp('../task/task.json', `${TASK_FOLDER}/task.json`);
+// Azure DevOps only updates a task when its own version rises, so it follows the extension.
+const { version } = JSON.parse(await readFile('vss-extension.json', 'utf8'));
+const [Major, Minor, Patch] = version.split('.').map(Number);
+const task = JSON.parse(await readFile('../task/task.json', 'utf8'));
+await writeFile(`${TASK_FOLDER}/task.json`, `${JSON.stringify({ ...task, version: { Major, Minor, Patch } }, null, 2)}\n`);
 await cp('static', 'dist', { recursive: true });

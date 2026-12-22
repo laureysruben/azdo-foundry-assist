@@ -1,4 +1,4 @@
-import { RESULT_SCHEMAS, usageSchema, type AssistReply, type WorkItemFeature, type WorkItemText } from '@assist/shared';
+import { RESULT_SCHEMAS, usageSchema, type AssistReply, type Feedback, type WorkItemFeature, type WorkItemText } from '@assist/shared';
 import { z } from 'zod';
 
 interface AssistOptions<F extends WorkItemFeature> {
@@ -38,4 +38,13 @@ export async function requestAssist<F extends WorkItemFeature>(options: AssistOp
   const parsed = schema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new Error('The assistant sent an unexpected reply.');
   return parsed.data as AssistReply<F>;
+}
+
+/** Counting is a bonus: when it fails, the user's own work must go on without a message. */
+export async function sendFeedback(backendUrl: string, token: string, feedback: Feedback, fetchFn: typeof fetch = fetch): Promise<void> {
+  await fetchFn(new URL('/api/feedback', backendUrl), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify(feedback),
+  }).catch(() => undefined);
 }

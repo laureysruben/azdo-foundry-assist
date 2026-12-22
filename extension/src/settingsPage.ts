@@ -1,4 +1,4 @@
-import type { StatusResponse, UsageResponse } from '@assist/shared';
+import type { Outcome, StatusResponse, UsageResponse } from '@assist/shared';
 import type { AdminClient } from './adminClient';
 import { el, messageOf, table } from './dom';
 
@@ -55,7 +55,7 @@ function describeStatus({ organization, models }: StatusResponse): HTMLElement {
   );
 }
 
-function describeUsage({ days, rows }: UsageResponse): HTMLElement[] {
+function describeUsage({ days, rows, outcomes }: UsageResponse): HTMLElement[] {
   if (rows.length === 0) return [el('p', {}, `No requests in the last ${days} days.`)];
   const cells = rows.map((row) => [
     row.feature,
@@ -68,5 +68,13 @@ function describeUsage({ days, rows }: UsageResponse): HTMLElement[] {
   return [
     el('p', {}, `Last ${days} days, for the whole organization. Costs are estimates in the currency of your MODEL_PRICES setting.`),
     table(['Feature', 'Model deployment', 'Requests', 'Tokens in', 'Tokens out', 'Estimated cost'], cells),
+    ...describeOutcomes(outcomes),
   ];
+}
+
+function describeOutcomes(outcomes: readonly Outcome[]): HTMLElement[] {
+  if (outcomes.length === 0) return [];
+  const cells = outcomes.map(({ feature, shown, accepted, edited }) =>
+    [feature, ...[shown, accepted, edited, Math.max(0, shown - accepted - edited)].map((count) => count.toLocaleString())]);
+  return [el('h2', {}, 'Suggestions'), table(['Feature', 'Shown', 'Used as is', 'Used after edits', 'Not used'], cells)];
 }

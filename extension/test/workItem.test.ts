@@ -86,12 +86,12 @@ test('keeps text in angle brackets and indentation in Markdown fields', async ()
   const { form, values } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: markdown, [CRITERIA]: markdown });
   const item = await readWorkItem(form);
   expect(item.text.description).toBe(markdown);
-  await addCriteria(form, item, ['ok']);
-  expect(values[CRITERIA]).toBe(`${markdown}\n\n- ok`);
+  await addCriteria(form, item, ['Use `<id>`, not <b>']);
+  expect(values[CRITERIA]).toBe(`${markdown}\n\n- Use \`<id>\`, not &lt;b&gt;`);
 });
 
 test.each([
-  ['<img src=x>', true], ['<div><a href=x>l</a></div>', true], ['<ol><li>Open</li></ol>', true], ['<div><b>x</b></div>', true],
+  ['<img src=x>', true], ['<div><a href=x>l</a></div>', true], ['<ol><li>Open</li></ol>', true], ['<div><b>x</b></div>', true], ['<div><span style="color:red">x</span></div>', true],
   ['<ul><li>a<ul><li>b</li></ul></li></ul>', true], ['![shot](x)', true], ['```\ncode\n```', true], ['| a | b |', true], ['# Head', true], ['1. one', true], ['- a\n  - b', true],
   ['<div>text <span>x</span></div><ul><li>a</li><li>b</li></ul>', false], ['Plain\n- a\n- b', false], ['', false],
 ])('replacing %j loses formatting: %s', async (html, rich) => {

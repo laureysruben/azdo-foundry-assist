@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["shared/src", "api/src", "api/test", "extension/src", "extension/test", "task/src", "task/test"]
+  "include": ["shared/src", "api/src", "api/test", "extension/src", "extension/test", "task/src", "task/test", "eval/src", "eval/test"]
 }

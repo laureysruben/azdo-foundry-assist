@@ -9,7 +9,8 @@
     "shared",
     "api",
     "extension",
-    "task"
+    "task",
+    "eval"
   ],
   "scripts": {
     "test": "vitest run",

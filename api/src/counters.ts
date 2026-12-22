@@ -28,7 +28,7 @@ export interface Counters {
 export function createCounters(table: CounterTable): Counters {
   let tableReady: Promise<void> | null = null;
   const ensureTable = () => {
-    tableReady ??= table.createTable().catch((error: unknown) => {
+    tableReady ??= table.createTable({ abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) }).catch((error: unknown) => {
       tableReady = null; // try again on the next request
       throw error;
     });
@@ -64,7 +64,7 @@ export function createCounters(table: CounterTable): Counters {
       await ensureTable();
       const rows: CounterRow[] = [];
       // partitionKey is a date made by our own code, never user input.
-      for await (const entity of table.listEntities({ queryOptions: { filter: `PartitionKey ge '${partitionKey}'` } })) {
+      for await (const entity of table.listEntities({ abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS), queryOptions: { filter: `PartitionKey ge '${partitionKey}'` } })) {
         rows.push({ partitionKey: entity.partitionKey ?? '', rowKey: entity.rowKey ?? '', counts: numbersOf(entity) });
       }
       return rows;
@@ -72,7 +72,9 @@ export function createCounters(table: CounterTable): Counters {
   };
 }
 
+const DAY_MS = 86_400_000;
 export const toDayKey = (date: Date): string => date.toISOString().slice(0, 10);
+export const daysAgo = (date: Date, days: number): string => toDayKey(new Date(date.getTime() - days * DAY_MS));
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

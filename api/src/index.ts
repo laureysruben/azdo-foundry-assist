@@ -8,6 +8,7 @@ import { createAssistHandler } from './assist';
 import { loadConfig } from './config';
 import { createCounters } from './counters';
 import { createDailyLimit } from './dailyLimit';
+import { createFeedbackHandler, reportOutcomes } from './feedback';
 import { createModel } from './foundry';
 import type { Log } from './http';
 import { verifyCaller } from './identity';
@@ -17,6 +18,7 @@ import { createUsageLog } from './usage';
 const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 const LIMIT_TABLE = 'assistusage';
 const USAGE_TABLE = 'assistmetrics';
+const OUTCOME_TABLE = 'assistoutcomes';
 
 const config = loadConfig(process.env);
 // Managed identity in Azure; the developer's own `az login` when running locally.
@@ -31,6 +33,7 @@ const tableFor = (name: string) =>
   createCounters(new TableClient(`https://${config.storageAccountName}.table.core.windows.net`, name, credential));
 const usageLog = createUsageLog({ counters: tableFor(USAGE_TABLE), prices: config.modelPrices });
 
+const outcomes = tableFor(OUTCOME_TABLE);
 const modelFor = (deployment: string) => createModel({ client, deployment });
 const limits = tableFor(LIMIT_TABLE);
 const common = {
@@ -83,5 +86,11 @@ app.http('status', {
 app.http('usage', {
   methods: ['GET'],
   authLevel: 'anonymous',
-  handler: (request, context) => createUsageHandler({ ...common, usageLog, log: logTo(context) })(request),
+  handler: (request, context) => createUsageHandler({ ...common, usageLog, getOutcomes: () => reportOutcomes(outcomes), log: logTo(context) })(request),
+});
+
+app.http('feedback', {
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  handler: (request, context) => createFeedbackHandler({ ...common, counters: outcomes, log: logTo(context) })(request),
 });

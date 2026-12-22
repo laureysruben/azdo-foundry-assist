@@ -203,7 +203,35 @@ root of the **target** branch. A change to it therefore only counts after it is 
 ```
 
 Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
-The code in the diff of other files is, so exclude folders that your team may not share with the model.
+The changed code of other files is, so exclude folders that your team may not share with the model.
+
+People who can change `foundry-review.yml` in a pull request also control what that build does, like with
+any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
+
+## Checking quality
+
+Run the evaluation set before you deploy changed prompts or another model. It uses your own `az login`,
+which needs the **Cognitive Services User** role on the Foundry resource:
+
+```bash
+export FOUNDRY_ENDPOINT="https://<foundry-resource>.openai.azure.com/openai/v1/" FOUNDRY_DEPLOYMENT="<deployment>"
+npm run evaluate -w eval
+```
+
+```powershell
+$env:FOUNDRY_ENDPOINT = "https://<foundry-resource>.openai.azure.com/openai/v1/"; $env:FOUNDRY_DEPLOYMENT = "<deployment>"
+npm.cmd run evaluate -w eval
+```
+
+Add your own cases as JSON files in `eval/cases`, in the format of `eval/examples`. Git ignores that
+folder, so real work items stay on your computer. Add `-- --verbose` to see the answers.
+
+The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve
+useful ones as **Fixed** and others as **Won't fix**, then count them with:
+
+```bash
+npm run review-stats -w eval -- <organization> <project> <repository>
+```
 
 ## Security notes
 

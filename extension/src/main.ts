@@ -1,7 +1,7 @@
 import type { IWorkItemFormService } from 'azure-devops-extension-api/WorkItemTracking';
 import * as SDK from 'azure-devops-extension-sdk';
 import { createAzdoClient } from './azdoClient';
-import { requestAssist } from './backendClient';
+import { requestAssist, sendFeedback } from './backendClient';
 import { createPanel } from './panel';
 import { startPage } from './startPage';
 import { addCriteria, changeFields, readWorkItem } from './workItem';
@@ -19,6 +19,9 @@ startPage(async (root) => {
       requestAssist({ backendUrl: BACKEND_URL, token: await SDK.getAccessToken(), feature, workItem: item.text, signal }),
     actions: {
       ...azdo,
+      track: (feedback) => {
+        void SDK.getAccessToken().then((token) => sendFeedback(BACKEND_URL, token, feedback)).catch(() => undefined); // only counting
+      },
       changeFields: async (item, changes) => changeFields(await getForm(), item, changes),
       addCriteria: async (item, criteria) => addCriteria(await getForm(), item, criteria),
     },

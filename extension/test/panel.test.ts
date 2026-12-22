@@ -13,6 +13,7 @@ const item: OpenWorkItem = {
   text: { type: 'User Story', title: 'Old', description: 'Text', reproSteps: '', acceptanceCriteria: '' },
 };
 const actions = () => ({
+  track: vi.fn<Actions['track']>(),
   changeFields: vi.fn<Actions['changeFields']>(async () => undefined),
   addCriteria: vi.fn<Actions['addCriteria']>(async () => undefined),
   getChildTypes: vi.fn<Actions['getChildTypes']>(async () => ({ names: ['Task', 'Bug'], suggested: 'Task' })),
@@ -50,6 +51,7 @@ test('puts only selected and edited improvements in the form', async () => {
   await vi.waitFor(() => expect(statuses()[1]).toMatch(/save the work item/));
   expect(acts.changeFields).toHaveBeenCalledExactlyOnceWith(item, [{ field: 'title', text: 'Edited' }]);
   expect(button('Put selected in the form').disabled).toBe(true);
+  expect(acts.track.mock.calls).toEqual([[{ feature: 'improve', shown: 2 }], [{ feature: 'improve', accepted: 0, edited: 1 }]]);
 });
 
 test('adds the selected criteria', async () => {
@@ -69,7 +71,9 @@ test('a retry after a failure never creates the same item twice', async () => {
   await vi.waitFor(() => expect(statuses()[1]).toBe('Network down'));
   expect(root.querySelector('a')!.textContent).toBe('#11');
   button('Create selected').click();
-  await vi.waitFor(() => expect(button('Create selected').disabled).toBe(true));
+  await vi.waitFor(() => expect(statuses()[1]).toMatch(/^Created 1/));
+  expect(button('Create selected').disabled).toBe(true);
+  expect(acts.track.mock.calls.slice(1)).toEqual([[{ feature: 'children', accepted: 1, edited: 0 }], [{ feature: 'children', accepted: 1, edited: 0 }]]);
   expect(acts.createChild.mock.calls.map(([, type, c]) => [type, c.title])).toEqual([['Bug', 'A'], ['Bug', 'B'], ['Bug', 'B']]);
 });
 

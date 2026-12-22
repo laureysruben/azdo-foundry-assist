@@ -18,7 +18,7 @@ const ITERATION = 'System.IterationPath';
 const EDITOR_TAG = /<\/?(div|p|br|span|ul|ol|li|b|strong|i|em|u|s|h[1-6]|table|tbody|tr|td|img|a|pre|code|blockquote|font)(\s[^<>]*)?\/?>/i;
 const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
 // Anything beyond plain paragraphs and simple lists is lost when a field is replaced.
-const RICH_HTML = /<(?!\/?(div|p|br|span|ul|li)\b)[a-z]|<li\b[^>]*>(?:(?!<\/li>)[\s\S])*<ul\b/i;
+const RICH_HTML = /<(?!\/?(div|p|br|span|ul|li)\b)[a-z]|<[^>]+\bstyle=[^>]*(color|background|font-weight|font-style|text-decoration)|<li\b[^>]*>(?:(?!<\/li>)[\s\S])*<ul\b/i;
 const RICH_MARKDOWN = /`|\*\*|__|!\[|\]\(|<[a-z]|^\s*(\||#|>|\d+[.)]\s)|^( {4}|\t| +[-*] )/im;
 
 export type WorkItemForm = Pick<IWorkItemFormService, 'getId' | 'getFields' | 'getFieldValues' | 'setFieldValues'>;
@@ -81,7 +81,7 @@ export async function changeFields(form: WorkItemForm, item: OpenWorkItem, chang
 export async function addCriteria(form: WorkItemForm, item: OpenWorkItem, criteria: readonly string[]): Promise<void> {
   const field = item.stored.acceptanceCriteria === undefined ? 'description' : 'acceptanceCriteria';
   const existing = item.stored[field] ?? '';
-  const added = isMarkdown(existing) ? `\n\n${criteria.map((line) => `- ${escapeHtml(line)}`).join('\n')}` : listToHtml(criteria);
+  const added = isMarkdown(existing) ? `\n\n${criteria.map((line) => `- ${escapeMarkdown(line)}`).join('\n')}` : listToHtml(criteria);
   await setFields(form, item, [[field, existing + added]]);
 }
 
@@ -98,7 +98,13 @@ const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !EDITOR_
 // Markdown is sent as it is: reading it as HTML would drop text such as <tenant-id>.
 const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToText(stored));
 
+/** Code spans show their text literally, so escaping there would become visible. */
+function escapeMarkdown(text: string): string {
+  const codes = text.match(MARKDOWN_CODE) ?? [];
+  return text.split(MARKDOWN_CODE).map((part, index) => escapeHtml(part) + (codes[index] ?? '')).join('');
+}
+
 function format(item: OpenWorkItem, field: TextField, text: string): string {
   if (field === 'title') return text.replace(/\s+/g, ' ').trim();
-  return isMarkdown(item.stored[field] ?? '') ? escapeHtml(text) : textToHtml(text);
+  return isMarkdown(item.stored[field] ?? '') ? escapeMarkdown(text) : textToHtml(text);
 }

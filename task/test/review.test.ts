@@ -68,7 +68,7 @@ describe('reviewing a pull request', () => {
     expect(inline(world)).toEqual([expect.objectContaining({
       status: 1,
       threadContext: { filePath: '/src/a.ts', rightFileStart: { line: 2, offset: 1 }, rightFileEnd: { line: 2, offset: 4 } },
-      pullRequestThreadContext: { changeTrackingId: 3, iterationContext: { firstComparingIteration: 1, secondComparingIteration: 2 } },
+      pullRequestThreadContext: { changeTrackingId: 3, iterationContext: { firstComparingIteration: 2, secondComparingIteration: 2 } },
     })]);
     expect(world.threads.at(-1)).toMatchObject({ status: 4 });
     expect(world.threads.at(-1).comments[0].content).toContain('Changes a.');
@@ -124,17 +124,17 @@ describe('reviewing a pull request', () => {
   });
 
   test('never downloads or sends excluded files, also after a rename', async () => {
-    const paths = ['/.env', '/src/package-lock.json', '/certs/a.PEM', '/secret/x.cs'];
+    const paths = ['/.env', '/infra/prod.tfvars', '/src/package-lock.json', '/certs/a.PEM', '/secret/x.cs'];
     const { world, client } = fakeAzureDevOps({
       source: { ...a.source, ...Object.fromEntries(paths.map((p) => [p, 'x'])), '/public.txt': 'x' },
       base: a.base,
-      target: { '/.foundry-review.json': '{"exclude":["/secret/**"]}' },
+      target: { '/.foundry-review.json': '{"exclude":["/secret/"]}' },
       changes: [...paths.map((p) => edit(p)), edit('/public.txt', { changeType: 'edit, rename', originalPath: '/secret/y.txt' }), edit('/src/a.ts')],
     });
     const askForReview = answer([]);
     await reviewPullRequest({ client, askForReview, log: vi.fn() });
     expect(askForReview.mock.calls[0]![0].files.map((f) => f.path)).toEqual(['/src/a.ts']);
-    expect(world.commits.filter((c) => /env|lock|PEM|secret|public/.test(c))).toEqual([]);
+    expect(world.commits.filter((c) => /env|tfvars|lock|PEM|secret|public/.test(c))).toEqual([]);
   });
 
   test('lists files that are binary or too large, and reviews the rest', async () => {
@@ -157,6 +157,22 @@ describe('reviewing a pull request', () => {
     await reviewPullRequest({ client, askForReview, log: vi.fn() });
     expect(askForReview).not.toHaveBeenCalled();
     expect(world.threads).toEqual([]);
+  });
+
+  test('makes a new summary when someone deleted the old one, but does not repeat deleted comments', async () => {
+    const { world, client } = fakeAzureDevOps(a);
+    await reviewPullRequest({ client, askForReview: answer([comment(2)]), log: vi.fn() });
+    world.threads.forEach((t) => { t.comments[0] = { id: 1, isDeleted: true }; });
+    await reviewPullRequest({ client, askForReview: answer([comment(2)], 'Again.'), log: vi.fn() });
+    expect(world.threads).toHaveLength(3);
+    expect(world.threads.at(-1).comments[0].content).toContain('Again.');
+  });
+
+  test('stops when the rules file exists but is not UTF-8 text', async () => {
+    const { client } = fakeAzureDevOps({ ...a, target: { '/.foundry-review.json': Buffer.from('\uFEFF{"exclude":["secret"]}', 'utf16le') } });
+    const askForReview = answer([]);
+    await expect(reviewPullRequest({ client, askForReview, log: vi.fn() })).rejects.toThrow(/not UTF-8/);
+    expect(askForReview).not.toHaveBeenCalled();
   });
 
   test('explains a missing permission', async () => {

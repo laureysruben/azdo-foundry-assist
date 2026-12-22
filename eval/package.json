@@ -1,0 +1,17 @@
+{
+  "name": "@assist/eval",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "esbuild src/evaluate.ts src/reviewStats.ts --bundle --platform=node --format=cjs --outdir=dist --out-extension:.js=.cjs --log-level=warning",
+    "evaluate": "npm run bundle && node dist/evaluate.cjs",
+    "review-stats": "npm run bundle && node dist/reviewStats.cjs"
+  },
+  "dependencies": {
+    "@assist/shared": "^0.0.1",
+    "@azure/identity": "^4.14.1",
+    "openai": "^7.80.0",
+    "zod": "^4.6.7"
+  }
+}

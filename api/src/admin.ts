@@ -1,4 +1,4 @@
-import { FEATURES, type Feature, type StatusResponse } from '@assist/shared';
+import { FEATURES, type Feature, type Outcome, type StatusResponse, type UsageResponse } from '@assist/shared';
 import type { UseDailyLimit } from './dailyLimit';
 import type { AskModel } from './foundry';
 import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
@@ -56,13 +56,15 @@ export function createStatusHandler(dependencies: StatusDependencies) {
 interface UsageDependencies {
   readonly verifyCaller: VerifyCaller;
   readonly usageLog: UsageLog;
+  readonly getOutcomes: () => Promise<readonly Outcome[]>;
   readonly log: Log;
 }
 
-export function createUsageHandler({ verifyCaller, usageLog, log }: UsageDependencies) {
+export function createUsageHandler({ verifyCaller, usageLog, getOutcomes, log }: UsageDependencies) {
   return forMembers(verifyCaller, async (_request, userId) => {
     try {
-      return success(await usageLog.report());
+      const [usage, outcomes] = await Promise.all([usageLog.report(), getOutcomes()]);
+      return success({ ...usage, outcomes: [...outcomes] } satisfies UsageResponse);
     } catch (error) {
       log('error', 'Usage report failed', { userId, ...describeError(error) });
       return failure(503, 'Usage could not be read. Try again shortly.');

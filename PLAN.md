@@ -122,8 +122,12 @@ back anyway, and a complete reply can be checked against a fixed format before i
 - [ ] Try it on a real pull request. Open question: does the backend accept the build identity's token?
 
 ## Phase 4: team pilot
-- Small evaluation set of our own work items and PRs, run whenever prompts change
-- Track suggestions accepted, edited and rejected, and review comments marked useful
+- [x] Evaluation set, run whenever prompts change. Public examples in `eval/examples`; our own work
+      items and PRs go in `eval/cases`, which git ignores
+- [x] Track suggestions shown, used and edited, on the settings page
+- [x] Track review comments marked useful, from how people resolve them
+- [ ] Fill `eval/cases` with about ten of our own examples and run the set
+- [ ] Two weeks of use by a few colleagues, then decide what to improve
 
 ## Only if we go public
 One-click deployment, onboarding docs, privacy and support pages, pricing, product name.

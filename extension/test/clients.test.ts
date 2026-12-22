@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest';
 import { createAzdoClient } from '../src/azdoClient';
-import { requestAssist } from '../src/backendClient';
+import { requestAssist, sendFeedback } from '../src/backendClient';
 import type { OpenWorkItem } from '../src/workItem';
 
 const text = { type: 'User Story', title: 'T', description: '', reproSteps: '', acceptanceCriteria: '' };
@@ -67,4 +67,11 @@ test('asks the backend and checks its reply', async () => {
   await expect(ask(reply({}, 429))).rejects.toThrow(/limit/);
   await expect(ask(reply({}, 500))).rejects.toThrow(/not available/);
   await expect(ask(async () => { throw new TypeError('x'); })).rejects.toThrow(/reach/);
+});
+
+test('sends counts, and stays silent when that fails', async () => {
+  const fetchFn = reply({});
+  await sendFeedback('https://api.test', 'tok', { feature: 'tests', shown: 2 }, fetchFn);
+  expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toEqual({ feature: 'tests', shown: 2 });
+  await sendFeedback('https://api.test', 'tok', { feature: 'tests' }, async () => { throw new TypeError('offline'); });
 });

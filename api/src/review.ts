@@ -16,7 +16,7 @@ Do not repeat anything listed under "known", not even in other words.
 For each problem give the path exactly as written, a line number shown in that file's diff, the severity, and one or two sentences that say what goes wrong and how to fix it.
 The summary says in 1 to 3 sentences what the pull request changes. Write plain text; use backticks for code.`;
 
-function buildReviewPrompt({ instructions, ...input }: ReviewRequest): Prompt {
+export function buildReviewPrompt({ instructions, ...input }: ReviewRequest): Prompt {
   const rules = instructions.trim() ? `\n\nThe team's own review rules:\n${instructions.trim()}` : '';
   return { instructions: INSTRUCTIONS + rules, input: JSON.stringify(input), format: toFormat('review', reviewResultSchema) };
 }

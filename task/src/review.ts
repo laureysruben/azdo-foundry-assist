@@ -4,10 +4,9 @@ import picomatch from 'picomatch';
 import type { AskForReview } from './backend';
 import { createDiff, type FileDiff } from './diff';
 import { defuse } from './markdown';
-import type { Change, OwnThread, PullRequestClient } from './pullRequest';
+import { SUMMARY_KEY, type Change, type OwnThread, type PullRequestClient } from './pullRequest';
 
 export const RULES_PATH = '/.foundry-review.json';
-const SUMMARY_KEY = 'summary';
 const MAX_KNOWN = 100;
 const MAX_KNOWN_LENGTH = 2_000;
 const MAX_TITLE_LENGTH = 1_000;
@@ -18,7 +17,7 @@ const PARALLEL_FILES = 5;
 /** Never sent to the model: generated files, and files that often hold secrets. */
 const ALWAYS_EXCLUDED = [
   '**/{package-lock.json,yarn.lock,pnpm-lock.yaml,packages.lock.json,*.lock}', '**/{dist,node_modules,bin,obj}/**', '**/*.{min.js,min.css,map,snap,svg}',
-  '**/{.env,.env.*,*.pem,*.key,*.pfx,*.p12,*.tfstate,*.tfstate.*,local.settings.json}',
+  '**/{.env,.env.*,.npmrc,local.settings.json,id_rsa*,id_ed25519*,*.pem,*.key,*.p8,*.pfx,*.p12,*.jks,*.keystore,*.tfstate,*.tfstate.*,*.tfvars}',
 ];
 
 interface ReviewedFile {
@@ -36,7 +35,7 @@ export async function reviewPullRequest({ client, askForReview, log }: ReviewOpt
   if (details.isDraft) return log('This pull request is a draft, so it was not reviewed.');
 
   const threads = await client.getOwnThreads();
-  const summaryThread = threads.find(({ key }) => key === SUMMARY_KEY);
+  const summaryThread = threads.find(({ key, commentId }) => key === SUMMARY_KEY && commentId !== null);
   const marker = `Reviewed commit ${details.sourceCommit.slice(0, 12)}`;
   if (summaryThread?.content.includes(marker)) return log('This commit was already reviewed.');
 
@@ -52,7 +51,7 @@ export async function reviewPullRequest({ client, askForReview, log }: ReviewOpt
     instructions: rules.instructions,
     files: files.map(({ change, diff }) => ({ path: change.path, diff: diff.text })),
     known: threads
-      .filter((thread) => thread.path !== null)
+      .filter((thread) => thread.path !== null && thread.content !== '')
       .slice(-MAX_KNOWN)
       .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
   });
@@ -69,8 +68,9 @@ export async function reviewPullRequest({ client, askForReview, log }: ReviewOpt
 }
 
 /** Broken rules stop the review: guessing could send files that the team meant to exclude. */
-export function parseRules(content: string | null): ReviewRules {
-  if (content === null) return reviewRulesSchema.parse({});
+export function parseRules(content: string | null | undefined): ReviewRules {
+  if (content === undefined) return reviewRulesSchema.parse({});
+  if (content === null) throw new Error(`${RULES_PATH} on the target branch is not UTF-8 text, so nothing was reviewed.`);
   try {
     return reviewRulesSchema.parse(JSON.parse(content.replace(/^\uFEFF/, '')));
   } catch (error) {
@@ -78,8 +78,14 @@ export function parseRules(content: string | null): ReviewRules {
   }
 }
 
+/** "/secrets/" also means everything in that folder. */
+function toPatterns(entry: string): string[] {
+  const pattern = entry.replace(/^\/|\/$/g, '');
+  return [pattern, `${pattern}/**`];
+}
+
 async function collectFiles(client: PullRequestClient, changes: readonly Change[], rules: ReviewRules, commits: { sourceCommit: string; baseCommit: string }) {
-  const isExcluded = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.map((pattern) => pattern.replace(/^\//, ''))], { dot: true, nocase: true });
+  const isExcluded = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)], { dot: true, nocase: true });
   // A renamed file counts as excluded under either name.
   const allowed = changes.filter(({ path, originalPath }) => !isExcluded(path.slice(1)) && !isExcluded(originalPath.replace(/^\//, '')));
 
@@ -112,7 +118,7 @@ async function loadDiff(client: PullRequestClient, change: Change, { sourceCommi
     change.isNew ? '' : client.getFile(change.originalPath, baseCommit),
     client.getFile(change.path, sourceCommit),
   ]);
-  return before === null || after === null ? null : createDiff(before, after);
+  return before == null || after == null ? null : createDiff(before, after);
 }
 
 /** Keeps comments on lines that are in the diff and that have no comment from this task yet. */
@@ -134,7 +140,7 @@ function selectComments(result: ReviewResult, files: readonly ReviewedFile[], th
 const keyOf = (path: string, text: string) => createHash('sha256').update(`${path}\n${text.trim()}`).digest('hex').slice(0, 32);
 
 function describe(summary: string, reviewed: number, skipped: readonly string[], added: number, marker: string): string {
-  const listed = skipped.slice(0, MAX_LISTED_FILES).map((path) => `- \`${path.replaceAll('`', '')}\``);
+  const listed = skipped.slice(0, MAX_LISTED_FILES).map((path) => `- \`${path.replace(/[`\p{Cc}]/gu, '')}\``);
   const more = skipped.length > MAX_LISTED_FILES ? [`- and ${skipped.length - MAX_LISTED_FILES} more`] : [];
   return [
     '**AI review**',

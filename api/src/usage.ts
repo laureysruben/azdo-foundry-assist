@@ -1,10 +1,9 @@
 import { USAGE_DAYS, type Usage, type UsageResponse } from '@assist/shared';
-import { toDayKey, type Counters } from './counters';
+import { daysAgo, toDayKey, type Counters } from './counters';
 import { describeError, type Log } from './http';
 
 const KEY_SEPARATOR = '|';
 const RECORD_TIMEOUT_MS = 3_000;
-const DAY_MS = 86_400_000;
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 
 /** Price per million tokens, by deployment name. */
@@ -12,7 +11,7 @@ export type ModelPrices = Readonly<Record<string, { readonly input: number; read
 
 export interface UsageLog {
   record(feature: string, deployment: string, usage: Usage | null): Promise<void>;
-  report(): Promise<UsageResponse>;
+  report(): Promise<Omit<UsageResponse, 'outcomes'>>;
 }
 
 /** Waits for the recording, because the host may stop the function after the reply, but never fails or stalls it. */
@@ -46,7 +45,7 @@ export function createUsageLog({ counters, prices, now = () => new Date() }: Usa
       );
     },
     async report() {
-      const firstDay = toDayKey(new Date(now().getTime() - (USAGE_DAYS - 1) * DAY_MS));
+      const firstDay = daysAgo(now(), USAGE_DAYS - 1);
       const stored = await counters.listSince(firstDay);
       const keys = [...new Set(stored.map((row) => row.rowKey))].sort();
       return {

@@ -1,0 +1,19 @@
+{
+  "kind": "workItem",
+  "name": "Summary keeps the decision and the open question",
+  "feature": "summary",
+  "workItem": {
+    "type": "User Story",
+    "title": "Export invoices",
+    "description": "Finance wants to export invoices to CSV. We decided to leave out PDF for now. Still unclear: should credit notes be included? Sam will ask finance."
+  },
+  "expect": {
+    "include": [
+      "CSV",
+      "PDF",
+      "credit note",
+      "Sam"
+    ],
+    "minItems": 3
+  }
+}

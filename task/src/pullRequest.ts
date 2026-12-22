@@ -4,7 +4,9 @@ import type { Environment } from './environment';
 const API_VERSION = '7.1';
 const MAX_FILE_BYTES = 300_000;
 const REQUEST_TIMEOUT_MS = 30_000;
-const PROPERTY = 'FoundryAssist.Key';
+/** Marks the threads this task made. */
+export const COMMENT_PROPERTY = 'FoundryAssist.Key';
+export const SUMMARY_KEY = 'summary';
 const ACTIVE = 1;
 const CLOSED = 4;
 const TEXT_COMMENT = 1;
@@ -36,7 +38,7 @@ const threadsSchema = z.object({
       isDeleted: z.boolean().nullish(),
       properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
       threadContext: z.object({ filePath: z.string().nullish() }).nullish(),
-      comments: z.array(z.object({ id: z.number(), content: z.string().nullish() })).nullish(),
+      comments: z.array(z.object({ id: z.number(), content: z.string().nullish(), isDeleted: z.boolean().nullish() })).nullish(),
     }),
   ),
 });
@@ -51,6 +53,7 @@ export interface OwnThread {
   readonly id: number;
   readonly key: string;
   readonly path: string | null;
+  /** Null when someone deleted the comment. */
   readonly commentId: number | null;
   readonly content: string;
 }
@@ -114,11 +117,11 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       });
     },
 
-    /** Null when the file does not exist, is binary or is too large. */
-    async getFile(path: string, commitId: string): Promise<string | null> {
+    /** Undefined when the file does not exist. Null when it is binary or too large. */
+    async getFile(path: string, commitId: string): Promise<string | null | undefined> {
       const query = { path, 'versionDescriptor.version': commitId, 'versionDescriptor.versionType': 'commit' };
       const response = await send(`${repository}/items`, query, { headers: { accept: 'application/octet-stream' } });
-      if (!response.ok) return null;
+      if (!response.ok) return undefined;
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength > MAX_FILE_BYTES) return null;
       const text = new TextDecoder().decode(bytes);
@@ -128,11 +131,11 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
     /** Threads this task made earlier, including resolved and deleted ones. */
     async getOwnThreads(): Promise<readonly OwnThread[]> {
       const { value } = await get(`${pullRequest}/threads`, threadsSchema);
-      return value.flatMap(({ id, properties, threadContext, comments }) => {
-        const key = properties?.[PROPERTY]?.$value;
+      return value.flatMap(({ id, isDeleted, properties, threadContext, comments }) => {
+        const key = properties?.[COMMENT_PROPERTY]?.$value;
         const first = comments?.[0];
         if (typeof key !== 'string') return [];
-        return [{ id, key, path: threadContext?.filePath ?? null, commentId: first?.id ?? null, content: first?.content ?? '' }];
+        return [{ id, key, path: threadContext?.filePath ?? null, commentId: isDeleted || first?.isDeleted ? null : (first?.id ?? null), content: first?.content ?? '' }];
       });
     },
 
@@ -141,14 +144,14 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       return write(`${pullRequest}/threads`, 'POST', {
         comments: [{ parentCommentId: 0, content, commentType: TEXT_COMMENT }],
         status: ACTIVE,
-        properties: { [PROPERTY]: key },
+        properties: { [COMMENT_PROPERTY]: key },
         threadContext: { filePath: change.path, rightFileStart: { line, offset: 1 }, rightFileEnd: { line, offset: length + 1 } },
-        pullRequestThreadContext: { changeTrackingId: change.trackingId, iterationContext: { firstComparingIteration: 1, secondComparingIteration: iterationId } },
+        pullRequestThreadContext: { changeTrackingId: change.trackingId, iterationContext: { firstComparingIteration: iterationId, secondComparingIteration: iterationId } },
       });
     },
     addSummary: (key: string, content: string) =>
       // Closed, so that it never blocks a policy that requires resolved comments.
-      write(`${pullRequest}/threads`, 'POST', { comments: [{ parentCommentId: 0, content, commentType: TEXT_COMMENT }], status: CLOSED, properties: { [PROPERTY]: key } }),
+      write(`${pullRequest}/threads`, 'POST', { comments: [{ parentCommentId: 0, content, commentType: TEXT_COMMENT }], status: CLOSED, properties: { [COMMENT_PROPERTY]: key } }),
     updateComment: (threadId: number, commentId: number, content: string) =>
       write(`${pullRequest}/threads/${threadId}/comments/${commentId}`, 'PATCH', { content }),
   };
