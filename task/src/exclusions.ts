@@ -11,8 +11,9 @@ const ALWAYS_EXCLUDED = [
 export type IsExcluded = (path: string) => boolean;
 
 export function createExclusions(rules: ReviewRules): IsExcluded {
-  const matches = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)], { dot: true, nocase: true });
-  return (path) => matches(path.replace(/^\//, ''));
+  // The same letter with an accent can be written in two ways.
+  const matches = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)].map((pattern) => pattern.normalize()), { dot: true, nocase: true });
+  return (path) => matches(path.replace(/^\//, '').normalize());
 }
 
 /** "/secrets/" also means everything in that folder. */

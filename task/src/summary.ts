@@ -30,7 +30,7 @@ export function describeReview({ investigation, reviewed, skipped, added, hasCod
     defuse(result.summary),
     ...(criteria.length > 0 ? [`Acceptance criteria:\n${criteria.join('\n')}`] : []),
     `${reviewed} files reviewed${isFollowUp ? ' that changed since the last review' : ''}, ${added} new comments. AI-generated: check before relying on it.`,
-    ...(hasCode ? [] : ['Only the changed lines were reviewed, because the pipeline did not check out the code.']),
+    ...(hasCode ? [] : ['Only the changed lines were reviewed, because the code of this pull request is not checked out.']),
     ...(stoppedEarly ? ['The review reached its limit, so it did not look at everything it wanted to.'] : []),
     ...(skipped.length > 0 ? [`Not reviewed, because they are too large or not text:\n${[...listed, ...more].join('\n')}`] : []),
     `${lookups} lookups in the code, ${(inputTokens + outputTokens).toLocaleString('en-US')} tokens.`,

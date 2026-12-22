@@ -1,4 +1,4 @@
-import type { ReviewRequest, ReviewResult } from '@assist/shared';
+import type { AutoReview, ReviewRequest, ReviewResult } from '@assist/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { createReviewClient, type AskReview } from '../src/backend';
 import { createDiff } from '../src/diff';
@@ -10,7 +10,7 @@ import type { Repository } from '../src/repositories';
 import { reviewPullRequest } from '../src/review';
 import { parseRules } from '../src/rules';
 
-const environment: Environment = { collectionUrl: 'https://dev.azure.com/our-org/', projectId: 'proj', repositoryId: 'repo', pullRequestId: 5, token: 'job-token', repositoryName: 'web', sourcesDirectory: '/agent/s', isRequested: false };
+const environment: Environment = { collectionUrl: 'https://dev.azure.com/our-org/', projectId: 'proj', repositoryId: 'repo', pullRequestId: 5, token: 'job-token', repositoryName: 'web', sourcesDirectory: '/agent/s', isRequested: false, startCommit: '' };
 const PULL_REQUEST = '/our-org/proj/_apis/git/repositories/repo/pullRequests/5';
 
 type Files = Record<string, string | Buffer>;
@@ -67,8 +67,8 @@ const asModel = (answerReview: Answer) => (async (mode, { review, findings }) =>
   result: mode === 'verify' ? { verdicts: findings.map((_, finding) => ({ finding, correct: true, reason: '' })) } : { ...(await answerReview(review)), requests: [] },
   usage: { inputTokens: 1_000, outputTokens: 100 },
 })) as AskReview;
-const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; repositories?: Repository[]; log?: (message: string) => void } = {}) =>
-  reviewPullRequest({ client, ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
+const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; mode?: AutoReview; repositories?: Repository[]; startCommit?: string; log?: (message: string) => void } = {}) =>
+  reviewPullRequest({ client, getMode: async () => options.mode ?? 'every', ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], startCommit: options.startCommit, isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
 const inline = (world: World) => world.threads.filter((t) => t.threadContext);
 const a = { base: { '/src/a.ts': 'one\ntwo\nthree' }, source: { '/src/a.ts': 'one\nTWO\nthree' }, changes: [edit('/src/a.ts')] };
 
@@ -95,6 +95,15 @@ describe('reviewing a pull request', () => {
     expect(askForReview).toHaveBeenCalledTimes(1);
   });
 
+  test.each<[AutoReview, number]>([['first', 1], ['every', 2], ['request', 2]])('in mode "%s" reviews two pushes %i times', async (mode, times) => {
+    const { world, client } = fakeAzureDevOps({ ...a, recent: a.changes, sourceCommit: 'old' });
+    const askForReview = answer([]);
+    await run(client, askForReview, { mode });
+    world.sourceCommit = 'source2';
+    await run(client, askForReview, { mode });
+    expect(askForReview).toHaveBeenCalledTimes(times);
+  });
+
   test('does not repeat a comment after a new commit moved the line', async () => {
     const { world, client } = fakeAzureDevOps(a);
     await run(client, answer([comment(2)]));
@@ -117,6 +126,7 @@ describe('reviewing a pull request', () => {
     const followUp = answer([]);
     await run(client, followUp);
     expect(followUp.mock.calls[0]![0].files.map(({ path }) => path)).toEqual(['/src/b.ts']);
+    expect(followUp.mock.calls[0]![0].earlier).toEqual({ summary: expect.stringContaining('AI review'), files: ['/src/a.ts'] });
     expect(world.threads[0].comments[0].content).toContain('changed since the last review');
     const requested = answer([]);
     await run(client, requested, { isRequested: true });
@@ -155,6 +165,14 @@ describe('reviewing a pull request', () => {
     expect(summary).not.toContain('](https://');
     expect(summary).toContain('2,200 tokens');
     expect(summary).toContain('Only the changed lines');
+  });
+
+  test('leaves newer commits to their own run, unless someone asked', async () => {
+    const askForReview = answer([]);
+    await run(fakeAzureDevOps(a).client, askForReview, { startCommit: 'older' });
+    expect(askForReview).not.toHaveBeenCalled();
+    await run(fakeAzureDevOps(a).client, askForReview, { startCommit: 'older', isRequested: true });
+    expect(askForReview).toHaveBeenCalledTimes(1);
   });
 
   test('reviews a draft when someone asks for it', async () => {
@@ -287,9 +305,9 @@ test('reads the job token, and only runs for pull requests in Azure Repos', () =
 });
 
 test('the backend client explains refusals', async () => {
-  const review = { title: 't', description: '', instructions: '', files: [], known: [], context: { repositories: [], conventions: [], workItems: [] } };
+  const review = { title: 't', description: '', instructions: '', files: [], known: [], earlier: null, context: { repositories: [], conventions: [], workItems: [] } };
   const fetchFn = vi.fn<typeof fetch>();
-  const ask = (response: Response) => createReviewClient('https://api.test', environment, fetchFn.mockResolvedValueOnce(response))('verify', { review, steps: [], findings: [] });
+  const ask = (response: Response) => createReviewClient('https://api.test', environment, fetchFn.mockResolvedValueOnce(response)).ask('verify', { review, steps: [], findings: [] });
   await expect(ask(new Response('{}', { status: 429 }))).rejects.toThrow(/limit/);
   await expect(ask(new Response('{}', { status: 403 }))).rejects.toThrow(/turned off/);
   await expect(ask(new Response('{}', { status: 500 }))).rejects.toThrow(/500/);
@@ -298,4 +316,10 @@ test('the backend client explains refusals', async () => {
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/review/step');
   expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toMatchObject({ mode: 'verify', projectId: 'proj', repositoryId: 'repo' });
   await expect(ask(Response.json({ result: { summary: 'wrong kind' }, usage: null }))).rejects.toThrow();
+});
+
+test('the backend client asks how to review this repository', async () => {
+  const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ mode: 'every' }));
+  expect(await createReviewClient('https://api.test', environment, fetchFn).getMode()).toBe('every');
+  expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/review/plan?project=proj&repository=repo');
 });

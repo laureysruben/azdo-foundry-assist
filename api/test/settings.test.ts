@@ -1,10 +1,11 @@
 import { RestError } from '@azure/data-tables';
 import { organizationSettingsSchema, projectSettingsSchema } from '@assist/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { createAccessHandler, createSettingsHandler } from '../src/settings';
+import { createAccessHandler, createReviewPlanHandler, createSettingsHandler } from '../src/settings';
 import { createSettingsStore, describeChanges, type SettingsTable } from '../src/settingsStore';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
+const [ORG, ONE] = [{ kind: 'organization' }, { kind: 'project', projectId: PROJECT }] as const;
 const restError = (statusCode: number) => new RestError('storage error', { statusCode });
 const defaults = organizationSettingsSchema.parse({});
 
@@ -42,35 +43,35 @@ describe('settings store', () => {
   test('returns the defaults until something is saved', async () => {
     const store = createSettingsStore(fakeTable().table);
     expect(await store.getOrganization()).toEqual({ settings: defaults, version: null });
-    expect(await store.getHistory(null)).toEqual([]);
+    expect(await store.getHistory(ORG)).toEqual([]);
   });
 
   test('refuses to overwrite a change it has not seen', async () => {
     const store = createSettingsStore(fakeTable().table);
-    expect(await store.save(null, defaults, null, 'Ann')).toBe('saved');
-    expect(await store.save(null, defaults, null, 'Bob')).toBe('changed meanwhile');
+    expect(await store.save(ORG, defaults, null, 'Ann')).toBe('saved');
+    expect(await store.save(ORG, defaults, null, 'Bob')).toBe('changed meanwhile');
     const { version } = await store.getOrganization();
-    const both = await Promise.all([store.save(null, defaults, version, 'Ann'), store.save(null, defaults, version, 'Bob')]);
+    const both = await Promise.all([store.save(ORG, defaults, version, 'Ann'), store.save(ORG, defaults, version, 'Bob')]);
     expect(both.sort()).toEqual(['changed meanwhile', 'saved']);
-    expect(await store.getHistory(null)).toHaveLength(2);
+    expect(await store.getHistory(ORG)).toHaveLength(2);
   });
 
   test('keeps projects apart, and shows the newest changes first', async () => {
     let time = Date.parse('2026-12-22T12:00:00Z');
     const store = createSettingsStore(fakeTable().table, () => new Date((time += 1_000)));
     const project = projectSettingsSchema.parse({ enabled: false });
-    await store.save(PROJECT, project, null, 'Ann');
-    await store.save(PROJECT, projectSettingsSchema.parse({}), (await store.getProject(PROJECT)).version, 'Bob');
-    const history = await store.getHistory(PROJECT);
+    await store.save(ONE, project, null, 'Ann');
+    await store.save(ONE, projectSettingsSchema.parse({}), (await store.getProject(PROJECT)).version, 'Bob');
+    const history = await store.getHistory(ONE);
     expect(history.map(({ by, changes }) => [by, changes])).toEqual([['Bob', ['enabled: false → true']], ['Ann', ['enabled: true → false']]]);
-    expect(await store.getHistory(null)).toEqual([]);
+    expect(await store.getHistory(ORG)).toEqual([]);
   });
 
   test('throws when storage fails or holds something unreadable', async () => {
     const { table, rows, submit } = fakeTable();
     const store = createSettingsStore(table);
     submit.mockRejectedValueOnce(restError(500));
-    await expect(store.save(null, defaults, null, 'Ann')).rejects.toThrow();
+    await expect(store.save(ORG, defaults, null, 'Ann')).rejects.toThrow();
     rows.set('organization/current', { part0: '{"features":{"summary":{"enabled":"no"}}}', etag: 'x' });
     await expect(store.getOrganization()).rejects.toThrow();
   });
@@ -79,9 +80,9 @@ describe('settings store', () => {
     const store = createSettingsStore(fakeTable().table);
     const exceptions = Object.fromEntries(Array.from({ length: 1_000 }, (_, i) => [`${String(i).padStart(8, '0')}${PROJECT.slice(8)}`, false]));
     const long = { ...defaults, projects: { enabledByDefault: true, exceptions } };
-    await store.save(null, long, null, 'Ann');
+    await store.save(ORG, long, null, 'Ann');
     expect((await store.getOrganization()).settings).toEqual(long);
-    await store.save(null, defaults, (await store.getOrganization()).version, 'Ann');
+    await store.save(ORG, defaults, (await store.getOrganization()).version, 'Ann');
     expect((await store.getOrganization()).settings).toEqual(defaults);
   });
 
@@ -121,16 +122,25 @@ describe('settings endpoints', () => {
 
   test('shows a project what the organization allows there', async () => {
     const { send, store } = setup({ organizationAdmin: false });
-    await store.save(null, organizationSettingsSchema.parse({ features: { gaps: { enabled: false } } }), null, 'Ann');
+    await store.save(ORG, organizationSettingsSchema.parse({ features: { gaps: { enabled: false } } }), null, 'Ann');
     const reply = await send('PUT', `?project=${PROJECT}`, { settings: { enabled: true, disabledFeatures: ['tests'] }, version: null });
     expect(reply.jsonBody.settings.disabledFeatures).toEqual(['tests']);
     expect(reply.jsonBody.available).toContain('tests');
     expect(reply.jsonBody.available).not.toContain('gaps');
   });
 
+  test('keeps the review settings of a project apart from its other settings', async () => {
+    const { send, store } = setup({ organizationAdmin: false });
+    const settings = { pool: 'Our agents', repositories: { [PROJECT]: { mode: 'every' } } };
+    expect((await send('PUT', `?project=${PROJECT}&part=reviews`, { settings, version: null })).jsonBody).toMatchObject({ settings, history: [{ by: 'Ann' }] });
+    expect((await store.getProject(PROJECT)).version).toBeNull();
+    expect((await send('GET', `?project=${PROJECT}&part=other`)).status).toBe(400);
+    expect((await send('GET', '?part=reviews')).status).toBe(400);
+  });
+
   test('refuses people who are not administrator', async () => {
     const { send, store } = setup({ organizationAdmin: false, projectAdmin: false });
-    for (const query of ['', `?project=${PROJECT}`]) {
+    for (const query of ['', `?project=${PROJECT}`, `?project=${PROJECT}&part=reviews`]) {
       expect((await send('GET', query)).status).toBe(403);
       expect((await send('PUT', query, { settings: {}, version: null })).status).toBe(403);
     }
@@ -161,9 +171,19 @@ describe('settings endpoints', () => {
 
 test('tells which features someone can use', async () => {
   const ask = async (query: string, featuresFor: () => Promise<'summary'[]>) =>
-    createAccessHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), policy: { featuresFor }, log: vi.fn() })(
+    createAccessHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), policy: { featuresFor, planReview: vi.fn() }, log: vi.fn() })(
       new Request(`http://x/api/access${query}`, { headers: { authorization: 'Bearer t' } }));
   expect((await ask(`?project=${PROJECT}`, async () => ['summary'])).jsonBody).toEqual({ features: ['summary'] });
   expect((await ask('', async () => ['summary'])).status).toBe(400);
   expect((await ask(`?project=${PROJECT}`, async () => { throw new Error('down'); })).status).toBe(503);
+});
+
+test('tells a pipeline how to review, or refuses', async () => {
+  const ask = async (planReview: Parameters<typeof createReviewPlanHandler>[0]['policy']['planReview'], query = `?project=${PROJECT}&repository=${PROJECT}`) =>
+    createReviewPlanHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), policy: { featuresFor: vi.fn(), planReview }, log: vi.fn() })(
+      new Request(`http://x/api/review/plan${query}`, { headers: { authorization: 'Bearer t' } }));
+  expect((await ask(async () => ({ ok: true, mode: 'every' }))).jsonBody).toEqual({ mode: 'every' });
+  expect((await ask(async () => ({ ok: false, reason: 'turned off' }))).status).toBe(403);
+  expect((await ask(async () => { throw new Error('down'); })).status).toBe(503);
+  expect((await ask(vi.fn(), `?project=${PROJECT}`)).status).toBe(400);
 });

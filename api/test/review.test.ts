@@ -7,7 +7,7 @@ import { createReviewHandler } from '../src/review';
 const finding = { path: '/a', line: 1, severity: 'high', message: 'm', evidence: ['b:2'] };
 const result = { summary: 's', comments: [finding], criteria: [] };
 const review = { title: 't', description: 'd', instructions: 'OUR-RULES', files: [{ path: '/a', diff: '+1 CODE' }], known: [] };
-const body = { mode: 'finish', repositoryId: 'r', review, steps: [], projectId: '11111111-1111-4111-8111-111111111111' };
+const body = { mode: 'finish', repositoryId: '22222222-2222-4222-8222-222222222222', review, steps: [], projectId: '11111111-1111-4111-8111-111111111111' };
 async function send(request: unknown, answer: unknown = result) {
   const useDailyLimit = vi.fn(async () => true);
   const ask = vi.fn<AskModel>(async () => ({ text: JSON.stringify(answer), truncated: false, usage: null }));

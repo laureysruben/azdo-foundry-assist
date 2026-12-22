@@ -22,6 +22,8 @@ export interface Environment {
   readonly sourcesDirectory: string;
   /** Someone started this run, instead of a branch policy. */
   readonly isRequested: boolean;
+  /** The newest commit of the pull request when this run started. Empty when it is not known. */
+  readonly startCommit: string;
   readonly token: string;
 }
 
@@ -37,6 +39,7 @@ export function readEnvironment(env: NodeJS.ProcessEnv): Environment | null {
     pullRequestId,
     repositoryName: variables.BUILD_REPOSITORY_NAME,
     sourcesDirectory: variables.BUILD_SOURCESDIRECTORY,
+    startCommit: env.SYSTEM_PULLREQUEST_SOURCECOMMITID ?? '',
     isRequested: env.BUILD_REASON === 'Manual',
     // The agent gives every task the job's own token this way, so the pipeline does not have to pass it on.
     token: connectionSchema.parse(JSON.parse(env.ENDPOINT_AUTH_SYSTEMVSSCONNECTION ?? '{}')).parameters.AccessToken,

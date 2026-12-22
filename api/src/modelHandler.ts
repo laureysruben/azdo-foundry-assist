@@ -21,6 +21,7 @@ export interface ModelDependencies {
 interface Job {
   readonly feature: Feature;
   readonly projectId: string;
+  readonly repositoryId?: string;
   readonly isFollowUp?: boolean;
   readonly prompt: Prompt;
   readonly resultSchema: z.ZodType;
@@ -43,18 +44,18 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     if (body.length > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
     const job = endpoint.prepare(parseJson(body));
     if (!job) return failure(400, endpoint.invalid);
-    const { feature, projectId, isFollowUp, prompt, resultSchema } = job;
+    const { feature, projectId, repositoryId, isFollowUp, prompt, resultSchema } = job;
 
     let decision: Decision;
     try {
-      decision = await authorize(caller, feature, projectId);
+      decision = await authorize(caller, feature, projectId, repositoryId);
     } catch (error) {
       log('error', 'Access check failed', { userId, feature, ...describeError(error) });
       return failure(503, 'Your access could not be checked. Try again shortly.');
     }
     if (!decision.ok) {
       // The first part of the descriptor says what kind of account it is, for example a pipeline.
-      log('info', 'Request refused', { userId, feature, projectId, reason: decision.reason, accountType: caller.descriptor.split(';')[0] });
+      log('info', 'Request refused', { userId, feature, projectId, repositoryId, reason: decision.reason, accountType: caller.descriptor.split(';')[0] });
       return failure(403, 'This feature is turned off here or not available to you.');
     }
     const { deployment, dailyLimit } = decision;

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 
 const TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 5_000_000;
@@ -13,13 +14,16 @@ export interface GitOutput {
 /** Runs one Git command in a repository. Only throws when Git itself cannot run or takes too long. */
 export type Git = (...parameters: readonly string[]) => Promise<GitOutput>;
 
+// Windows also looks for programs in the folder where a command starts. That must never be a folder that a pull request can put files in.
+const START_FOLDER = dirname(process.execPath);
+
 /** Without a shell, and without anything a repository could configure. Paths are always taken literally. */
 export function createGit(directory: string): Git {
   // The agent can run a task as another user than the one that checked out the code.
-  const options = ['-c', 'safe.directory=*', '-c', 'core.quotePath=false', '--literal-pathspecs', '--no-pager'];
+  const options = ['-C', directory, '-c', 'core.precomposeUnicode=false', '-c', 'safe.directory=*', '-c', 'core.quotePath=false', '--literal-pathspecs', '--no-pager'];
   return (...parameters) =>
     new Promise((resolve, reject) => {
-      const settings = { cwd: directory, encoding: 'buffer', timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true } as const;
+      const settings = { cwd: START_FOLDER, encoding: 'buffer', timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true } as const;
       execFile('git', [...options, ...parameters], settings, (error, output) => {
         if (!error) return resolve({ code: 0, output, truncated: false });
         if (error.code === TOO_MUCH_OUTPUT) return resolve({ code: 0, output, truncated: true });

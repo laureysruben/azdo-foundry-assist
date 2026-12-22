@@ -57,6 +57,27 @@ export const projectSettingsSchema = z.object({
 });
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
+/** When a repository gets reviews. "Off" also refuses reviews that someone asks for. */
+export const REVIEW_MODES = ['first', 'every', 'request', 'off'] as const;
+export const reviewModeSchema = z.enum(REVIEW_MODES);
+export type AutoReview = z.infer<typeof reviewModeSchema>;
+
+/** How pull requests in a project are reviewed. Saved apart from the other settings of the project. */
+export const reviewSettingsSchema = z.object({
+  /** An agent pool of your own. Null uses the agents that Microsoft hosts. */
+  pool: z.string().trim().min(1).max(100).nullable().default(null),
+  /** Repositories that are not listed follow the default. */
+  repositories: z
+    .record(projectIdSchema, z.object({ mode: reviewModeSchema.default('first') }))
+    .refine((repositories) => Object.keys(repositories).length <= MAX_PROJECTS, 'too many repositories')
+    .default({}),
+});
+export type ReviewSettings = z.infer<typeof reviewSettingsSchema>;
+export const getReviewMode = ({ repositories }: ReviewSettings, repositoryId: string): AutoReview => repositories[repositoryId.toLowerCase()]?.mode ?? 'first';
+
+/** What a pipeline must know before it starts a review. */
+export const reviewPlanSchema = z.object({ mode: reviewModeSchema });
+
 const version = z.string().max(200).nullable();
 const historySchema = z.array(z.object({ at: z.string(), by: z.string(), changes: z.array(z.string()) }));
 export type History = z.infer<typeof historySchema>;
@@ -79,6 +100,9 @@ export const projectSettingsReplySchema = z.object({
   available: z.array(featureSchema),
 });
 export type ProjectSettingsReply = z.infer<typeof projectSettingsReplySchema>;
+
+export const reviewSettingsReplySchema = z.object({ settings: reviewSettingsSchema, version, history: historySchema });
+export type ReviewSettingsReply = z.infer<typeof reviewSettingsReplySchema>;
 
 /** The version that was read. Saving fails when someone else saved in the meantime. */
 export const saveRequestSchema = <T extends z.ZodType>(settings: T) => z.object({ version, settings });

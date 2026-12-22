@@ -65,7 +65,7 @@ describe('POST /api/assist', () => {
     const authorize = vi.fn(async () => ({ ok: true, deployment: 'other-model', dailyLimit: 3 }) as const);
     const { send, calls } = await setup({ '/responses': responses(JSON.stringify(answer)) }, { authorize, useDailyLimit });
     await send(summary);
-    expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId);
+    expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId, undefined);
     expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3, undefined);
     expect(calls[0]!.body.model).toBe('other-model');
   });

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { MAX_REPOSITORIES } from '@assist/shared';
 import type { Environment } from './environment';
 import { createExclusions, type IsExcluded } from './exclusions';
 import { createGit, readBlob, type Git } from './git';
@@ -21,9 +22,23 @@ export interface Repository {
 /**
  * Finds the repositories that the pipeline checked out, the one with the pull request first.
  * With one repository the code is in the folder itself; with several, each has its own folder.
- * Returns nothing when the pipeline did not check out the code.
+ * Returns nothing when the pipeline did not check out the code of this pull request.
  */
-export async function findRepositories({ sourcesDirectory, repositoryName }: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded): Promise<readonly Repository[]> {
+export async function findRepositories(environment: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded, sourceCommit: string): Promise<readonly Repository[]> {
+  const found = await openRepositories(environment, isExcluded);
+  // An agent can still have the code of an earlier run.
+  return found[0] && (await holdsCommit(found[0], sourceCommit)) ? found : [];
+}
+
+/** The checked-out commit is the commit itself, or merges it into the target branch. */
+async function holdsCommit({ git, commit }: Repository, sourceCommit: string): Promise<boolean> {
+  if (commit === sourceCommit) return true;
+  const { output } = await git('cat-file', 'commit', commit); // also names the parents that were not fetched
+  const [header = ''] = output.toString('utf8').split('\n\n');
+  return header.split('\n').includes(`parent ${sourceCommit}`);
+}
+
+async function openRepositories({ sourcesDirectory, repositoryName }: Pick<Environment, 'sourcesDirectory' | 'repositoryName'>, isExcluded: IsExcluded): Promise<readonly Repository[]> {
   const hasGit = (directory: string) => existsSync(join(directory, '.git'));
   if (!sourcesDirectory || !existsSync(sourcesDirectory)) return [];
   if (hasGit(sourcesDirectory)) return [await openRepository(repositoryName, sourcesDirectory, isExcluded)];
@@ -32,7 +47,7 @@ export async function findRepositories({ sourcesDirectory, repositoryName }: Pic
   const names = readdirSync(sourcesDirectory).filter((name) => hasGit(join(sourcesDirectory, name)));
   const self = names.find(isSelf);
   if (!self) return [];
-  const others = names.filter((name) => name !== self).sort();
+  const others = names.filter((name) => name !== self).sort().slice(0, MAX_REPOSITORIES - 1);
   return Promise.all([self, ...others].map((name) => openRepository(name, join(sourcesDirectory, name), name === self ? isExcluded : null)));
 }
 

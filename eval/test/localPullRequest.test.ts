@@ -36,7 +36,7 @@ test('reviews two commits of a local clone without posting anything', async () =
   const comment = { path: '/a.ts', line: 2, severity: 'low', message: 'Hm', evidence: [] };
   const answers = { investigate: { summary: 'S', comments: [comment], criteria: [], requests: [] }, finish: null, verify: { verdicts: [{ finding: 0, correct: true, reason: '' }] } };
   const ask = (async (mode: keyof typeof answers) => ({ result: answers[mode], usage: null })) as unknown as AskReview;
-  await reviewPullRequest({ client, ask, isRequested: true, log: () => undefined, findRepositories: async (isExcluded) => [await openRepository('r', directory, isExcluded, details.sourceCommit)] });
+  await reviewPullRequest({ client, ask, getMode: async () => 'request', isRequested: true, log: () => undefined, findRepositories: async (isExcluded) => [await openRepository('r', directory, isExcluded, details.sourceCommit)] });
   expect(posted.map(({ place }) => place)).toEqual(['/a.ts:2', 'summary']);
   expect(posted[1]!.text).not.toContain('did not check out');
 });

@@ -15,7 +15,7 @@ import type { Log } from './http';
 import { verifyCaller } from './identity';
 import { createPolicy } from './policy';
 import { createReviewHandler } from './review';
-import { createAccessHandler, createSettingsHandler } from './settings';
+import { createAccessHandler, createReviewPlanHandler, createSettingsHandler } from './settings';
 import { createSettingsStore } from './settingsStore';
 import { createUsageLog } from './usage';
 
@@ -81,6 +81,13 @@ app.http('review', {
   methods: ['POST'],
   authLevel: 'anonymous',
   handler: (request, context) => createReviewHandler({ ...modelDependencies(context), useDailyLimit: useReviewLimit })(request),
+});
+
+app.http('review-plan', {
+  route: 'review/plan',
+  methods: ['GET'],
+  authLevel: 'anonymous',
+  handler: (request, context) => createReviewPlanHandler({ ...common, policy, log: logTo(context) })(request),
 });
 
 app.http('status', {

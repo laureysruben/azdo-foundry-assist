@@ -1,4 +1,4 @@
-import { FEATURES, organizationSettingsSchema, projectSettingsSchema, type Feature } from '@assist/shared';
+import { FEATURES, organizationSettingsSchema, projectSettingsSchema, reviewSettingsSchema, type Feature } from '@assist/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { createDirectory } from '../src/directory';
 import type { Caller } from '../src/http';
@@ -12,9 +12,10 @@ const caller: Caller = { userId: USER, name: 'Ann', descriptor: 'd;ann', token: 
 const pipeline: Caller = { ...caller, descriptor: 'Microsoft.TeamFoundation.ServiceIdentity;org:Build:1' };
 
 describe('policy', () => {
-  const setup = (organization: unknown = {}, project: unknown = {}, isOneOf = vi.fn(async () => false)) => createPolicy({
+  const setup = (organization: unknown = {}, project: unknown = {}, isOneOf = vi.fn(async () => false), reviews: unknown = {}) => createPolicy({
     store: {
       getOrganization: async () => ({ settings: organizationSettingsSchema.parse(organization), version: null }),
+      getReviews: async () => ({ settings: reviewSettingsSchema.parse(reviews), version: null }),
       getProject: async () => ({ settings: projectSettingsSchema.parse(project), version: null }),
     },
     directory: { isOneOf },
@@ -25,7 +26,7 @@ describe('policy', () => {
     const policy = setup();
     expect(await policy.authorize(caller, 'summary', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 50 });
     expect(await policy.authorize(pipeline, 'review', PROJECT)).toEqual({ ok: true, deployment: 'default-model', dailyLimit: 100 });
-    expect(await policy.featuresFor(caller, PROJECT)).toEqual(FEATURES.filter((feature) => feature !== 'review'));
+    expect(await policy.featuresFor(caller, PROJECT)).toEqual(FEATURES);
   });
 
   test('keeps people out of the review endpoint, where they could avoid limits on other features', async () => {
@@ -51,6 +52,15 @@ describe('policy', () => {
     const settings = { features: { summary: rule, review: rule } };
     const allowed = async (feature: Feature, member: boolean) => (await setup(settings, {}, vi.fn(async () => member)).authorize(feature === 'review' ? pipeline : caller, feature, PROJECT)).ok;
     expect([await allowed('summary', false), await allowed('summary', true), await allowed('review', false)]).toEqual([false, true, true]);
+  });
+
+  test('applies the setting of a repository to reviews', async () => {
+    const policy = setup({}, {}, undefined, { repositories: { [PROJECT]: { mode: 'off' } } });
+    const other = GROUP.id;
+    expect(await policy.authorize(pipeline, 'review', PROJECT, PROJECT.toUpperCase())).toEqual({ ok: false, reason: 'turned off' });
+    expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: false, reason: 'turned off' });
+    expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first' });
+    expect(await policy.planReview(caller, PROJECT, other)).toEqual({ ok: false, reason: 'not a pipeline' });
   });
 
   test('refuses by failing when membership is unknown', async () => {

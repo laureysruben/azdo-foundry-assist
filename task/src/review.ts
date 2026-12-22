@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { SEVERITIES, type ReviewComment } from '@assist/shared';
+import { MAX_EARLIER_LENGTH, SEVERITIES, type AutoReview, type ReviewComment } from '@assist/shared';
 import type { AskReview } from './backend';
 import { collectContext } from './context';
 import { createExclusions, type IsExcluded } from './exclusions';
@@ -16,38 +16,48 @@ const MAX_KNOWN = 100;
 const MAX_KNOWN_LENGTH = 2_000;
 const MAX_TITLE_LENGTH = 1_000;
 const MAX_DESCRIPTION_LENGTH = 10_000;
+const MAX_EARLIER_FILES = 1_000;
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_LENGTH = 200;
 
 interface ReviewOptions {
   readonly client: PullRequestClient;
+  readonly getMode: () => Promise<AutoReview>;
   readonly ask: AskReview;
   /** Finds the code that the pipeline checked out. */
-  readonly findRepositories: (isExcluded: IsExcluded) => Promise<readonly Repository[]>;
+  readonly findRepositories: (isExcluded: IsExcluded, sourceCommit: string) => Promise<readonly Repository[]>;
+  /** The newest commit when this run started, or empty. */
+  readonly startCommit?: string;
   /** Someone asked for this review, so it also runs for drafts and for commits that were reviewed before. */
   readonly isRequested: boolean;
   readonly log: (message: string) => void;
 }
 
-export async function reviewPullRequest({ client, ask, findRepositories, isRequested, log }: ReviewOptions): Promise<void> {
-  const details = await client.getDetails();
+export async function reviewPullRequest({ client, getMode, ask, findRepositories, startCommit = '', isRequested: isStartedByHand, log }: ReviewOptions): Promise<void> {
+  const [details, mode] = await Promise.all([client.getDetails(), getMode()]);
+  // In this mode the policy never starts by itself, so someone asked for this run.
+  const isRequested = isStartedByHand || mode === 'request';
   if (details.isDraft && !isRequested) return log('This pull request is a draft, so it was not reviewed.');
+
+  if (startCommit && startCommit !== details.sourceCommit && !isRequested) return log('There are newer commits. The run for those reviews this pull request.');
 
   const threads = await client.getOwnThreads();
   const summaryThread = threads.find(({ key, commentId }) => key === SUMMARY_KEY && commentId !== null);
   const marker = toMarker(details.sourceCommit);
   const reviewedCommit = readMarker(summaryThread?.content ?? '');
   if (reviewedCommit !== null && marker === toMarker(reviewedCommit) && !isRequested) return log('This commit was already reviewed.');
+  if (reviewedCommit !== null && mode === 'first' && !isRequested) return log('This pull request was already reviewed. Use "Review with AI" on the pull request to review it again.');
 
   // From the target branch, so that a pull request cannot change the rules it is reviewed by.
   const rules = parseRules(await client.getFile(RULES_PATH, details.targetCommit));
   const isExcluded = createExclusions(rules);
-  const { changes, isFollowUp } = await findChanges(client, details, isRequested ? null : reviewedCommit);
+  const { changes, others } = await findChanges(client, details, isRequested ? null : reviewedCommit);
   const { files, skipped } = await collectFiles(client, changes, isExcluded, details);
   if (files.length === 0) return log('There are no files to review.');
 
-  const repositories = await findRepositories(isExcluded);
-  if (repositories.length === 0) log('The pipeline did not check out the code, so only the changed lines are reviewed.');
+  const isFollowUp = others !== null;
+  const repositories = await findRepositories(isExcluded, details.sourceCommit);
+  if (repositories.length === 0) log('The code of this pull request is not checked out, so only the changed lines are reviewed.');
   const investigation = await investigate({
     ask,
     runLookup: repositories.length > 0 ? createLookups(repositories) : null,
@@ -61,6 +71,7 @@ export async function reviewPullRequest({ client, ask, findRepositories, isReque
         .filter((thread) => thread.path !== null && thread.content !== '')
         .slice(-MAX_KNOWN)
         .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
+      earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: others.filter((path) => !isExcluded(path)).slice(0, MAX_EARLIER_FILES) },
       context: await collectContext({ client, repositories, isExcluded, targetCommit: details.targetCommit, log }),
     },
   });
@@ -81,9 +92,9 @@ export async function reviewPullRequest({ client, ask, findRepositories, isReque
 async function findChanges(client: PullRequestClient, details: Awaited<ReturnType<PullRequestClient['getDetails']>>, reviewedCommit: string | null) {
   const changes = await client.getChanges(details.iterationId);
   const reviewed = reviewedCommit === null ? undefined : details.iterations.find(({ sourceCommit }) => sourceCommit.startsWith(reviewedCommit));
-  if (!reviewed) return { changes, isFollowUp: false };
+  if (!reviewed) return { changes, others: null };
   const recent = new Set((await client.getChanges(details.iterationId, reviewed.id)).map(({ path }) => path));
-  return { changes: changes.filter(({ path }) => recent.has(path)), isFollowUp: true };
+  return { changes: changes.filter(({ path }) => recent.has(path)), others: changes.map(({ path }) => path).filter((path) => !recent.has(path)) };
 }
 
 function toMarkdown({ severity, message, evidence }: Pick<ReviewComment, 'severity' | 'message' | 'evidence'>): string {

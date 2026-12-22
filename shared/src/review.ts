@@ -14,7 +14,9 @@ export const MAX_LOOKUP_LENGTH = 12_000;
 export const MAX_LOOKUPS_LENGTH = 150_000;
 const MAX_INSTRUCTIONS_LENGTH = 5_000;
 const MAX_KNOWN_COMMENTS = 100;
-const MAX_REPOSITORIES = 20;
+/** Repositories that one review can look into. */
+export const MAX_REPOSITORIES = 20;
+export const MAX_EARLIER_LENGTH = 6_000;
 
 export const SEVERITIES = ['high', 'medium', 'low'] as const;
 const path = z.string().max(1_000);
@@ -39,6 +41,8 @@ export const reviewRequestSchema = z
     files: z.array(z.object({ path, diff: z.string() })).min(1).max(MAX_REVIEW_FILES),
     /** What earlier runs already said, so the model does not repeat it in other words. */
     known: z.array(z.object({ path, message: z.string().max(2_000) })).max(MAX_KNOWN_COMMENTS),
+    /** Only after an earlier review: "files" then holds just what changed since. */
+    earlier: z.object({ summary: z.string().max(MAX_EARLIER_LENGTH), files: z.array(path).max(1_000) }).nullable().default(null),
     context: contextSchema.prefault({}),
   })
   .refine(({ files }) => files.reduce((sum, file) => sum + file.diff.length, 0) <= MAX_DIFF_LENGTH, 'too long');
@@ -94,7 +98,7 @@ export type ReviewAnswer<M extends ReviewMode> = z.infer<(typeof REVIEW_ANSWERS)
 
 export const reviewStepRequestSchema = z.object({
   mode: z.enum(['investigate', 'finish', 'verify']),
-  repositoryId: z.string().max(100),
+  repositoryId: z.guid(),
   review: reviewRequestSchema,
   steps: z
     .array(stepSchema)

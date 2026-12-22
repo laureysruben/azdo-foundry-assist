@@ -25,20 +25,21 @@ function createRepository(directory: string, files: Record<string, string | Buff
 }
 
 const web = join(root, 's', 'web');
-const isExcluded = createExclusions(parseRules('{"exclude":["private"]}'));
+const isExcluded = createExclusions(parseRules('{"exclude":["private","g\u00e9heim"]}'));
 let repositories: readonly Repository[];
 let run: RunLookup;
+const headOf = (directory: string) => git(directory, 'rev-parse', 'HEAD').toString().trim();
 const lookup = (request: Partial<Lookup>) => run({ tool: 'list', repository: '', path: '', query: '', startLine: 0, endLine: 0, ...request });
 
 beforeAll(async () => {
   createRepository(web, {
     'src/orders.ts': 'export function total(a) {\n  return a;\n}\n', 'src/café.ts': "total('x');\n", 'src/deep/er/est/file.ts': 'x', ':(top)odd.txt': 'odd total(',
-    '.env': 'total(SECRET)', 'private/plan.md': 'total(SECRET)', 'logo.bin': Buffer.from('total(\0'), 'long.txt': Array.from({ length: 1_000 }, (_, i) => `row ${i + 1} ${'y'.repeat(400)}`).join('\n'),
+    '.env': 'total(SECRET)', 'private/plan.md': 'total(SECRET)', 'dist/bundle.js': `rare ${'z'.repeat(1_000)}\n`.repeat(6_000), 'zz/last.ts': 'rare', 'géheim/a.txt': 'total(SECRET)', 'logo.bin': Buffer.from('total(\0'), 'long.txt': Array.from({ length: 1_000 }, (_, i) => `row ${i + 1} ${'y'.repeat(400)}`).join('\n'),
   }, () => { if (process.platform !== 'win32') symlinkSync('/etc/hosts', join(web, 'link')); });
   createRepository(join(root, 's', 'api'), { 'client.cs': 'Total(1);', 'hidden/a.txt': 'Total(SECRET)', '.foundry-review.json': '{"exclude":["hidden"]}' });
   mkdirSync(join(root, 's', 'not-a-repository'));
   writeFileSync(join(web, 'uncommitted.ts'), 'total(');
-  repositories = await findRepositories({ sourcesDirectory: join(root, 's'), repositoryName: 'Web' }, isExcluded);
+  repositories = await findRepositories({ sourcesDirectory: join(root, 's'), repositoryName: 'Web' }, isExcluded, headOf(web));
   run = createLookups(repositories);
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -46,11 +47,23 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 describe('finding repositories', () => {
   test('puts the repository of the pull request first', () => expect(repositories.map(({ name }) => name)).toEqual(['web', 'api']));
   test('finds a single checkout', async () => {
-    const found = await findRepositories({ sourcesDirectory: web, repositoryName: 'Web shop' }, isExcluded);
+    const found = await findRepositories({ sourcesDirectory: web, repositoryName: 'Web shop' }, isExcluded, headOf(web));
     expect(found.map(({ name }) => name)).toEqual(['Web shop']);
   });
   test.each([['an empty setting', ''], ['a missing folder', join(root, 'none')], ['a folder without this repository', join(root, 's', 'not-a-repository')]])('finds nothing in %s', async (_name, sourcesDirectory) => {
-    expect(await findRepositories({ sourcesDirectory, repositoryName: 'web' }, isExcluded)).toEqual([]);
+    expect(await findRepositories({ sourcesDirectory, repositoryName: 'web' }, isExcluded, headOf(web))).toEqual([]);
+  });
+  test('accepts a merge of the pull request, but not code of another run', async () => {
+    const directory = join(root, 'merge');
+    createRepository(directory, { 'a.txt': '1' });
+    git(directory, 'commit', '-q', '--allow-empty', '-m', 'parent commit');
+    const parent = headOf(directory);
+    const [tree] = git(directory, 'rev-parse', 'HEAD^{tree}').toString().split('\n');
+    const merge = git(directory, 'commit-tree', tree!, '-p', `${parent}~1`, '-p', parent, '-m', `x\n\nparent ${'1'.repeat(40)}`).toString().trim();
+    git(directory, 'reset', '-q', '--hard', merge);
+    const find = (commit: string) => findRepositories({ sourcesDirectory: directory, repositoryName: 'web' }, isExcluded, commit);
+    expect(await find(parent)).toHaveLength(1);
+    expect(await find('1'.repeat(40))).toEqual([]);
   });
   test('describes the folders without excluded ones', async () => {
     const folders = await describeFolders(repositories[0]!);
@@ -76,6 +89,17 @@ describe('lookups', () => {
     expect((await lookup({ tool: 'search', query: 'row' })).split('\n').at(-1)).toBe('and 940 more matches');
   });
 
+  test('finds a match behind a large excluded file', async () => {
+    expect(await lookup({ tool: 'search', query: 'rare' })).toBe('zz/last.ts:1: rare');
+  });
+
+  test.skipIf(process.platform === 'win32')('does not show a file with a line break in its name', async () => {
+    const directory = join(root, 'odd');
+    createRepository(directory, { 'keys/x\ny.pem': 'pemsecret' });
+    const [odd] = await findRepositories({ sourcesDirectory: directory, repositoryName: 'odd' }, isExcluded, headOf(directory));
+    expect(await createLookups([odd!])({ tool: 'search', repository: '', path: '', query: 'pemsecret', startLine: 0, endLine: 0 })).toBe('No matches.');
+  });
+
   test('reads part of a file with line numbers', async () => {
     expect(await lookup({ tool: 'read', path: 'src/orders.ts', startLine: 2, endLine: 3 })).toBe('Lines 2 to 3 of 4:\n2   return a;\n3 }');
     expect(await lookup({ tool: 'read', path: 'src/orders.ts', startLine: 90, endLine: 95 })).toBe('This file has 4 lines.');
@@ -85,7 +109,7 @@ describe('lookups', () => {
     expect(long).toMatch(/cut off/);
   });
 
-  test.each(['.env', '/.ENV', './private/plan.md', 'private', 'src\\..\\.env', '../../../etc/hosts', '/etc/hosts'])('does not open %s', async (path) => {
+  test.each(['.env', '/.ENV', './private/plan.md', 'private', 'ge\u0301heim/a.txt', 'g\u00e9heim/a.txt', 'src\\..\\.env', '../../../etc/hosts', '/etc/hosts'])('does not open %s', async (path) => {
     for (const tool of ['read', 'list', 'search'] as const) expect(await lookup({ tool, path, query: 'total(' })).toMatch(/excluded|not valid|does not exist|Nothing found|No matches/);
   });
 

@@ -34,6 +34,7 @@ async function run(): Promise<void> {
   await reviewPullRequest({
     client,
     ask,
+    getMode: async () => 'request',
     findRepositories: async (isExcluded) => (isDiffOnly ? [] : [await openRepository(basename(directory), directory, isExcluded, sourceCommit)]),
     isRequested: true,
     log: console.log,

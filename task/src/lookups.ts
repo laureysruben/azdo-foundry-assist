@@ -8,6 +8,7 @@ const MAX_LINE_LENGTH = 300;
 const MAX_MATCHES = 60;
 const MAX_MATCH_LENGTH = 120; // so that all matches and their count fit in one answer
 const MAX_ENTRIES = 300;
+const MAX_COMMAND_LENGTH = 20_000;
 const NO_MATCHES = 1;
 
 export type RunLookup = (lookup: Lookup) => Promise<string>;
@@ -43,16 +44,24 @@ const TOOLS: Readonly<Record<Lookup['tool'], Tool>> = {
 
   async search({ git, commit, isExcluded }, path, { query }) {
     if (query.trim() === '' || /[\n\0]/.test(query)) return 'Give one line of text to search for.';
-    const { code, output, truncated } = await git('grep', '-z', '-n', '-I', '-F', '-e', query, commit, ...(path ? ['--', path] : []));
-    if (code > NO_MATCHES) return 'This search failed.';
+    // First only the names, so that excluded files cannot crowd out the rest.
+    const inPath = path ? ['--', path] : [];
+    const listed = await git('grep', '-l', '-z', '-I', '-F', '-e', query, commit, ...inPath);
+    if (listed.code > NO_MATCHES) return 'This search failed.';
+    const prefix = `${commit}:`;
+    const files = listed.output.toString('utf8').split('\0').filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length)).filter((name) => !isExcluded(name) && !name.includes('\n'));
+    if (files.length === 0) return listed.truncated ? 'Too many files match. Search below a path.' : 'No matches.';
+
+    const shown = takeFitting(files);
+    const { code, output, truncated } = await git('grep', '-z', '-n', '-I', '-F', '-e', query, commit, '--', ...shown);
+    if (code !== 0) return 'This search failed.';
     // Each line is "<commit>:<path>\0<line number>\0<text>".
     const matches = output.toString('utf8').split('\n').flatMap((line) => {
       const [file = '', number, text] = line.split('\0');
-      const name = file.slice(commit.length + 1);
-      return number === undefined || text === undefined || isExcluded(name) ? [] : [`${name}:${number}: ${cut(text.trim(), MAX_MATCH_LENGTH)}`];
+      return number === undefined || text === undefined ? [] : [`${file.slice(prefix.length)}:${number}: ${cut(text.trim(), MAX_MATCH_LENGTH)}`];
     });
-    if (matches.length === 0) return 'No matches.';
-    return withRest(matches, MAX_MATCHES, truncated ? 'matches or more' : 'matches');
+    const rest = files.length - shown.length;
+    return withRest(matches, MAX_MATCHES, truncated ? 'matches or more' : 'matches') + (rest > 0 ? `\nand matches in ${rest} more files` : '');
   },
 
   async read({ git, commit }, path, { startLine, endLine }) {
@@ -67,6 +76,13 @@ const TOOLS: Readonly<Record<Lookup['tool'], Tool>> = {
     return `Lines ${first} to ${last} of ${lines.length}:\n${rows.join('\n')}`;
   },
 };
+
+/** As many files as fit in one command, also on Windows. */
+function takeFitting(files: readonly string[]): readonly string[] {
+  let length = 0;
+  const end = files.findIndex((file, index) => index >= MAX_MATCHES || (length += file.length + 3) > MAX_COMMAND_LENGTH);
+  return end === -1 ? files : files.slice(0, Math.max(1, end));
+}
 
 /** Null for paths that try to leave the folder they start in. */
 function cleanPath(path: string): string | null {

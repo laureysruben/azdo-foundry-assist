@@ -10,10 +10,13 @@ declare const BACKEND_URL: string; // filled in by extension/build.mjs
 async function run(): Promise<void> {
   const environment = readEnvironment(process.env);
   if (!environment) return console.log('This run is not for a pull request in Azure Repos, so there is nothing to review.');
+  const { ask, getMode } = createReviewClient(BACKEND_URL, environment);
   await reviewPullRequest({
     client: createPullRequestClient(environment),
-    ask: createReviewClient(BACKEND_URL, environment),
-    findRepositories: (isExcluded) => findRepositories(environment, isExcluded),
+    ask,
+    getMode,
+    findRepositories: (isExcluded, sourceCommit) => findRepositories(environment, isExcluded, sourceCommit),
+    startCommit: environment.startCommit,
     isRequested: environment.isRequested,
     log: (message) => console.log(message),
   });
