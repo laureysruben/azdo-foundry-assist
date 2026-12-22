@@ -13,6 +13,13 @@ Working name: `azdo-foundry-assist` (pick the product name before any public lis
 | First features | Backlog help and pull request review |
 | Not now | Chat agent, coding agent, prototypes, release management, timesheets, billing |
 
+## Hosting
+
+- **Proof of concept (phase 0):** a Visual Studio credit subscription with the spending limit on,
+  made-up work items, no Application Insights, and `gpt-4.1-mini` if it can still be deployed.
+- **Team use (phase 1 onward):** a pay-as-you-go or company subscription. The credit is for
+  individual development and testing only.
+
 ## Architecture
 
     Extension UI (React) --user's Azure DevOps token--> Azure Function --managed identity--> Foundry

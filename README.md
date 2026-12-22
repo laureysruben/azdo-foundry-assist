@@ -28,6 +28,10 @@ model, a Marketplace publisher, and an Azure role that may assign roles.
             foundryAccountName=<foundry-resource> foundryResourceGroup=<its-group> \
             foundryDeployment=<deployment>
 
+   Application Insights is off by default. Add `enableMonitoring=true` for a team pilot, but not
+   on a Visual Studio credit subscription: the credit excludes it, and using an excluded
+   service can suspend the subscription.
+
 2. Deploy the code.
 
        npm run build -w api

@@ -18,6 +18,9 @@ param foundryDeployment string
 
 param location string = resourceGroup().location
 
+@description('Creates Application Insights. Keep this off on a Visual Studio credit subscription: the credit excludes it, and using an excluded service can suspend the subscription.')
+param enableMonitoring bool = false
+
 @minValue(40)
 @maxValue(1000)
 param maximumInstanceCount int = 40
@@ -42,7 +45,7 @@ resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' 
   location: location
 }
 
-resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = if (enableMonitoring) {
   name: 'log-assist-${token}'
   location: location
   properties: {
@@ -51,7 +54,7 @@ resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
   }
 }
 
-resource insights 'Microsoft.Insights/components@2020-02-02' = {
+resource insights 'Microsoft.Insights/components@2020-02-02' = if (enableMonitoring) {
   name: 'appi-assist-${token}'
   location: location
   kind: 'web'
@@ -94,7 +97,7 @@ resource storageAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = [f
   }
 }]
 
-resource insightsAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource insightsAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (enableMonitoring) {
   name: guid(insights.id, identity.id, roles.monitoringMetricsPublisher)
   scope: insights
   properties: {
@@ -158,17 +161,18 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
 
   resource settings 'config' = {
     name: 'appsettings'
-    properties: {
+    properties: union({
       AzureWebJobsStorage__accountName: storage.name
       AzureWebJobsStorage__credential: 'managedidentity'
       AzureWebJobsStorage__clientId: identity.properties.clientId
-      APPLICATIONINSIGHTS_CONNECTION_STRING: insights.properties.ConnectionString
-      APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'ClientId=${identity.properties.clientId};Authorization=AAD'
       AZURE_CLIENT_ID: identity.properties.clientId
       AZDO_ORGANIZATION: azdoOrganization
       FOUNDRY_ENDPOINT: 'https://${foundryAccountName}.openai.azure.com/openai/v1/'
       FOUNDRY_DEPLOYMENT: foundryDeployment
-    }
+    }, enableMonitoring ? {
+      APPLICATIONINSIGHTS_CONNECTION_STRING: insights!.properties.ConnectionString
+      APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'ClientId=${identity.properties.clientId};Authorization=AAD'
+    } : {})
   }
 }
 
