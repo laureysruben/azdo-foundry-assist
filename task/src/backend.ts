@@ -1,10 +1,10 @@
 import { reviewPlanSchema, reviewStepReplySchema, type ReviewAnswer, type ReviewMode, type ReviewPlan, type ReviewStepRequest, type Usage } from '@assist/shared';
+import { z } from 'zod';
 import type { Environment } from './environment';
 
 const TIMEOUT_MS = 180_000;
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   401: 'The backend did not accept the identity of this build.',
-  403: 'Nothing was reviewed. Reviews are turned off for this project or repository in the Foundry Assist settings, or the backend did not recognize the account of this pipeline. The log of the Function App says which.',
   404: 'The backend does not know this feature yet. Update it first.',
   429: 'The daily limit for reviews or the monthly limit of the organization is reached.',
 };
@@ -23,6 +23,10 @@ export interface ReviewClient {
   readonly ask: AskReview;
 }
 
+const refusalSchema = z.object({ message: z.string().max(300) });
+const readMessage = async (response: Response): Promise<string> =>
+  refusalSchema.safeParse(await response.json().catch(() => null)).data?.message ?? 'Reviews are turned off here, or the account of this pipeline is not recognized.';
+
 export function createReviewClient(backendUrl: string, { token, projectId, repositoryId }: Pick<Environment, 'token' | 'projectId' | 'repositoryId'>, fetchFn: typeof fetch = fetch): ReviewClient {
   const send = async (path: string, body?: unknown): Promise<unknown> => {
     const headers = { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) };
@@ -32,6 +36,7 @@ export function createReviewClient(backendUrl: string, { token, projectId, repos
       redirect: 'error',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (response.status === 403) throw new Error(`Nothing was reviewed. ${await readMessage(response)}`);
     if (!response.ok) throw new Error(STATUS_MESSAGES[response.status] ?? `The backend answered ${response.status}.`);
     return response.json();
   };

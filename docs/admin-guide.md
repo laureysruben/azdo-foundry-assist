@@ -27,8 +27,11 @@ who uses it.
 
 ## Costs
 
-- **Limits**: 50 requests per person and 100 reviews per project per day, and 20 million tokens per month for the organization. You can change
-  each in the organization settings. At the monthly limit everything stops. Requests that run at that moment still finish.
+- **Limits**: 50 requests per person and 100 reviews per build account per day, and 20 million tokens per month for the organization. A build
+  account normally belongs to one project. You can change each limit in the organization settings.
+- At the **monthly limit** no new request starts. A review that already started may go up to 5% over it.
+  Each request first reserves an estimate, so the month can briefly look higher. Requests that were cut off keep that estimate, because Azure can charge them.
+- **A hard limit** is the number of tokens per minute of the deployment in the Foundry portal. Set it as low as works for you.
 - **Usage** shows tokens and estimated costs by feature, and for administrators by project and repository.
 - **An alert by Azure**: in the Azure portal, open **Cost Management > Budgets** for the resource group with the Foundry
   resource, and add a budget with an email alert at 50, 80 and 100 percent. A budget warns; it does not stop anything.
@@ -51,13 +54,18 @@ Settings stay. The first review after an update can take a few minutes longer, b
 
 ## Go back to an earlier version
 
-Azure DevOps does not install a lower version number. So:
+**Versions before 0.5 have no settings: everyone in the organization can use everything, without a monthly limit.** Versions 0.5 to 0.9 have no
+monthly limit. If that is a problem, stop everything (below) instead of going back.
 
-1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one.
-2. Build, package and upload the extension, then deploy the backend from the same commit.
+Azure DevOps does not install a lower version number, for the extension and for the review task. So:
 
-An older backend ignores settings it does not know. Saving settings with it removes them, so change nothing until you are
-back on the new version. Pipeline files with linked repositories keep working.
+1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one, for example `1.0.1`.
+2. For a commit before 1.0, also change `version: { Major, Minor, Patch }` in `extension/build.mjs` to
+   `version: { Major: 0, Minor: Major * 100 + Minor, Patch }`. Otherwise pipelines that use `FoundryReview@0` do not get this task.
+3. Build, package and upload the extension, then deploy the backend from the same commit.
+
+To go forward again, raise the version once more, for example `1.0.2`. An older backend ignores settings it does not know, and saving
+settings with it removes them, so change nothing in between.
 
 **To stop everything at once**, turn off *On by default* and set projects to *Default* in the organization settings, or stop the Function App. Reviews then
 end with a warning and never block a merge.
@@ -72,8 +80,9 @@ end with a warning and never block a merge.
 | Problem | Cause |
 |---|---|
 | Settings say "Only administrators" | For the organization you must be in **Project Collection Administrators**, for a project you need *Edit project-level information* |
-| A review ends with "not recognized" | The log of the Function App shows `accountType` and the reason |
+| A review ends with "did not recognize this account" | The message shows the kind of account. Report it: the backend only accepts pipeline accounts |
 | A run waits with "needs permission" | Choose **View > Permit** once, for the agent pool or a linked repository |
 | A run fails before it starts | The pipeline file names a repository or branch that does not exist or cannot be read. Look at the status on the settings page |
 | No comments, but the run succeeded | Read the step *Review pull request*. Often the build account misses **Contribute to pull requests** |
-| "This search is not available" in logs | The search service refused, or Code Search is not installed |
+| "Code could not be searched" under an answer | The search service refused, or the Code Search extension is not installed. The number is the answer of Azure DevOps |
+| You need the logs of the backend | They need Application Insights (`enableMonitoring`), which a Visual Studio credit subscription should not use |

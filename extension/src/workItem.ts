@@ -89,7 +89,7 @@ export async function changeFields(form: WorkItemForm, item: OpenWorkItem, chang
 export async function addCriteria(form: WorkItemForm, item: OpenWorkItem, criteria: readonly string[]): Promise<void> {
   const field = item.stored.acceptanceCriteria === undefined ? 'description' : 'acceptanceCriteria';
   const existing = item.stored[field] ?? '';
-  const added = isMarkdown(existing) ? `\n\n${criteria.map((line) => `- ${escapeMarkdown(line)}`).join('\n')}` : listToHtml(criteria);
+  const added = isMarkdown(existing) ? `\n\n${criteria.map((line) => `- ${escapeMarkdown(line, existing)}`).join('\n')}` : listToHtml(criteria);
   await setFields(form, item, [[field, existing + added]]);
 }
 
@@ -106,13 +106,21 @@ const isMarkdown = (stored: string): boolean => stored.trim() !== '' && !EDITOR_
 // Markdown is sent as it is: reading it as HTML would drop text such as <tenant-id>.
 const toText = (stored = ''): string => (isMarkdown(stored) ? stored : htmlToText(stored));
 
+/** Loading an image tells its server that someone looked, and what is in the address. So only images that were already there stay. */
+function dropNewImages(text: string, existing: string): string {
+  return text.replace(/!\[/g, (start, offset: number) => {
+    const address = /^!\[[^\]]*\]\(([^\s)]+)\)/.exec(text.slice(offset))?.[1];
+    return address && existing.includes(`](${address})`) ? start : '!\\[';
+  });
+}
+
 /** Code spans show their text literally, so escaping there would become visible. */
-function escapeMarkdown(text: string): string {
+function escapeMarkdown(text: string, existing: string): string {
   const codes = text.match(CERTAIN_CODE) ?? [];
-  return text.split(CERTAIN_CODE).map((part, index) => escapeHtml(part) + (codes[index] ?? '')).join('');
+  return text.split(CERTAIN_CODE).map((part, index) => dropNewImages(escapeHtml(part), existing) + (codes[index] ?? '')).join('');
 }
 
 function format(item: OpenWorkItem, field: TextField, text: string): string {
   if (field === 'title') return text.replace(/\s+/g, ' ').trim();
-  return isMarkdown(item.stored[field] ?? '') ? escapeMarkdown(text) : textToHtml(text);
+  return isMarkdown(item.stored[field] ?? '') ? escapeMarkdown(text, item.stored[field] ?? '') : textToHtml(text);
 }

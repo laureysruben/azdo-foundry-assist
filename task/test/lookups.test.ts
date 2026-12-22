@@ -24,6 +24,8 @@ function createRepository(directory: string, files: Record<string, string | Buff
   git(directory, 'commit', '-q', '-m', 'first');
 }
 
+/** A name that Git could read as an instruction. Windows allows no colon in a name. */
+const ODD = process.platform === 'win32' ? '(top)odd.txt' : ':(top)odd.txt';
 const web = join(root, 's', 'web');
 const isExcluded = createExclusions(parseRules('{"exclude":["private","g\u00e9heim"]}'));
 const API = { id: '1', name: 'API' };
@@ -35,7 +37,7 @@ const lookup = (request: Partial<Lookup>) => run({ tool: 'list', repository: '',
 
 beforeAll(async () => {
   createRepository(web, {
-    'src/orders.ts': 'export function total(a) {\n  return a;\n}\n', 'src/café.ts': "total('x');\n", 'src/deep/er/est/file.ts': 'x', ':(top)odd.txt': 'odd total(',
+    'src/orders.ts': 'export function total(a) {\n  return a;\n}\n', 'src/café.ts': "total('x');\n", 'src/deep/er/est/file.ts': 'x', [ODD]: 'odd total(',
     '.env': 'total(SECRET)', 'private/plan.md': 'total(SECRET)', 'dist/bundle.js': `rare ${'z'.repeat(1_000)}\n`.repeat(6_000), 'zz/last.ts': 'rare', 'géheim/a.txt': 'total(SECRET)', 'logo.bin': Buffer.from('total(\0'), 'long.txt': Array.from({ length: 1_000 }, (_, i) => `row ${i + 1} ${'y'.repeat(400)}`).join('\n'),
   }, () => { if (process.platform !== 'win32') symlinkSync('/etc/hosts', join(web, 'link')); });
   for (const folder of ['left-over', linkedFolder('unlinked')]) createRepository(join(root, 's', folder), { 'a.txt': 'Total(SECRET)' });
@@ -45,6 +47,12 @@ beforeAll(async () => {
   writeFileSync(join(web, 'uncommitted.ts'), 'total(');
   repositories = await findRepositories({ sourcesDirectory: join(root, 's'), repositoryName: 'Web' }, isExcluded, headOf(web), [API, BILLING, { id: '3', name: 'gone' }]);
   run = createLookups(repositories);
+});
+test('finds code that a pull request marks as binary', async () => {
+  const directory = join(root, 'hidden');
+  createRepository(directory, { '.gitattributes': '*.ts binary', 'a.ts': 'total(1)' });
+  const [repository] = await findRepositories({ sourcesDirectory: directory, repositoryName: 'web' }, isExcluded, headOf(directory), []);
+  expect(await createLookups([repository!])({ tool: 'search', repository: '', path: '', query: 'total(', startLine: 0, endLine: 0 })).toBe('a.ts:1: total(1)');
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -91,7 +99,7 @@ describe('lookups', () => {
 
   test('searches exact text in commits only, without secrets or binary files', async () => {
     const found = await lookup({ tool: 'search', query: 'total(' });
-    expect(found.split('\n').sort()).toEqual([':(top)odd.txt:1: odd total(', 'src/café.ts:1: total(\'x\');', 'src/orders.ts:1: export function total(a) {']);
+    expect(found.split('\n').sort()).toEqual([`${ODD}:1: odd total(`, 'src/café.ts:1: total(\'x\');', 'src/orders.ts:1: export function total(a) {']);
     expect(await lookup({ tool: 'search', query: 'total(', path: 'src/orders.ts' })).toBe('src/orders.ts:1: export function total(a) {');
     expect(await lookup({ tool: 'search', query: '--open-files-in-pager=touch x' })).toBe('No matches.');
     expect(await lookup({ tool: 'search', query: ' ' })).toMatch(/Give/);

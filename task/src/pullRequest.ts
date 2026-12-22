@@ -1,4 +1,4 @@
-import { COMMENT_PROPERTY, fieldToText, type ReviewContext } from '@assist/shared';
+import { COMMENT_PROPERTY, commentAuthorSchema, fieldToText, isBuildAccount, type ReviewContext } from '@assist/shared';
 import { z } from 'zod';
 import type { Environment } from './environment';
 
@@ -13,6 +13,7 @@ const MAX_WORK_ITEMS = 5;
 const MAX_FIELD_LENGTH = 4_000;
 const MAX_TITLE_LENGTH = 1_000;
 const WORK_ITEM_FIELDS = ['System.WorkItemType', 'System.Title', 'System.Description', 'Microsoft.VSTS.TCM.ReproSteps', 'Microsoft.VSTS.Common.AcceptanceCriteria'];
+const PROJECT_FIELD = 'System.TeamProject';
 
 const commit = z.object({ commitId: z.string() });
 const pullRequestSchema = z.object({
@@ -41,7 +42,7 @@ const threadsSchema = z.object({
       isDeleted: z.boolean().nullish(),
       properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
       threadContext: z.object({ filePath: z.string().nullish() }).nullish(),
-      comments: z.array(z.object({ id: z.number(), content: z.string().nullish(), isDeleted: z.boolean().nullish() })).nullish(),
+      comments: z.array(z.object({ id: z.number(), content: z.string().nullish(), isDeleted: z.boolean().nullish(), author: commentAuthorSchema.nullish() })).nullish(),
     }),
   ),
 });
@@ -66,7 +67,7 @@ export interface OwnThread {
 export type PullRequestClient = ReturnType<typeof createPullRequestClient>;
 
 export function createPullRequestClient(environment: Environment, fetchFn: typeof fetch = fetch) {
-  const { collectionUrl, projectId, repositoryId, pullRequestId, token } = environment;
+  const { collectionUrl, projectName, projectId, repositoryId, pullRequestId, token } = environment;
   const project = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(projectId)}/_apis`;
   const repository = `${project}/git/repositories/${encodeURIComponent(repositoryId)}`;
   const pullRequest = `${repository}/pullRequests/${pullRequestId}`;
@@ -109,14 +110,14 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       };
     },
 
-    /** The work items that the pull request is linked to. */
+    /** The work items that the pull request is linked to. Those of other projects stay out: the assistant can be off there, and everyone here sees the summary. */
     async getWorkItems(): Promise<ReviewContext['workItems']> {
       const { value: links } = await get(`${pullRequest}/workitems`, workItemLinksSchema);
       if (links.length === 0) return [];
       const ids = links.slice(0, MAX_WORK_ITEMS).map(({ id }) => id).join(',');
-      const { value } = await get(`${project}/wit/workitems`, workItemsSchema, { ids, fields: WORK_ITEM_FIELDS.join(','), errorPolicy: 'omit' });
+      const { value } = await get(`${project}/wit/workitems`, workItemsSchema, { ids, fields: [...WORK_ITEM_FIELDS, PROJECT_FIELD].join(','), errorPolicy: 'omit' });
       return value.flatMap((item) => {
-        if (!item) return [];
+        if (!item || String(item.fields[PROJECT_FIELD]).toLowerCase() !== projectName.toLowerCase()) return [];
         const [type, title, description, reproSteps, acceptanceCriteria] = WORK_ITEM_FIELDS.map((name) => fieldToText(item.fields[name], MAX_FIELD_LENGTH));
         return [{ id: item.id, type: type ?? '', title: (title ?? '').slice(0, MAX_TITLE_LENGTH), description: description || reproSteps || '', acceptanceCriteria: acceptanceCriteria ?? '' }];
       });
@@ -156,7 +157,7 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       return value.flatMap(({ id, isDeleted, properties, threadContext, comments }) => {
         const key = properties?.[COMMENT_PROPERTY]?.$value;
         const first = comments?.[0];
-        if (typeof key !== 'string') return [];
+        if (typeof key !== 'string' || !isBuildAccount(first?.author)) return [];
         return [{ id, key, path: threadContext?.filePath ?? null, commentId: isDeleted || first?.isDeleted ? null : (first?.id ?? null), content: first?.content ?? '' }];
       });
     },

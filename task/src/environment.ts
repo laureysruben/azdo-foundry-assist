@@ -3,6 +3,7 @@ import { z } from 'zod';
 const variablesSchema = z.object({
   SYSTEM_COLLECTIONURI: z.url({ protocol: /^https$/ }),
   SYSTEM_TEAMPROJECTID: z.string().min(1),
+  SYSTEM_TEAMPROJECT: z.string().min(1),
   BUILD_REPOSITORY_ID: z.string().min(1),
   BUILD_REPOSITORY_NAME: z.string().default(''),
   BUILD_SOURCESDIRECTORY: z.string().default(''),
@@ -15,6 +16,7 @@ const PULL_REQUEST_BRANCH = /^refs\/pull\/([1-9]\d*)\/merge$/;
 export interface Environment {
   readonly collectionUrl: string;
   readonly projectId: string;
+  readonly projectName: string;
   readonly repositoryId: string;
   readonly pullRequestId: number;
   readonly repositoryName: string;
@@ -35,6 +37,7 @@ export function readEnvironment(env: NodeJS.ProcessEnv): Environment | null {
   return {
     collectionUrl: variables.SYSTEM_COLLECTIONURI,
     projectId: variables.SYSTEM_TEAMPROJECTID,
+    projectName: variables.SYSTEM_TEAMPROJECT,
     repositoryId: variables.BUILD_REPOSITORY_ID,
     pullRequestId,
     repositoryName: variables.BUILD_REPOSITORY_NAME,

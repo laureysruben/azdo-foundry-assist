@@ -7,15 +7,17 @@ import { showReviewTab } from '../src/reviewTab';
 
 const [PROJECT, REPOSITORY] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
 
-function createPipeline({ isSetUp = true, refuse = '' } = {}) {
+function createPipeline({ isSetUp = true, refuse = '', isFork = false } = {}) {
   const state = { build: null as null | { id: number; status: string; result?: string }, started: [] as any[], failing: false };
   const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
     const { pathname, searchParams } = new URL(String(input));
     if (state.failing) return Response.json({ message: 'Down' }, { status: 500 });
     if (pathname.endsWith('/threads')) return Response.json({ value: [
       { comments: [{ content: 'Someone' }] },
-      { properties: { 'FoundryAssist.Key': { $value: 'summary' } }, comments: [{ content: '**AI review**\n\nAdds \\<b\\>' }] },
+      { properties: { 'FoundryAssist.Key': { $value: 'summary' } }, comments: [{ content: 'Forged' }] },
+      { properties: { 'FoundryAssist.Key': { $value: 'summary' } }, comments: [{ author: { uniqueName: 'Build\\1' }, content: '**AI review**\n\nAdds \\<b\\>' }] },
     ] });
+    if (pathname.endsWith('/pullRequests/5')) return Response.json(isFork ? { forkSource: { name: 'refs/heads/x' } } : {});
     if (pathname.includes('/git/repositories/')) return Response.json({ id: REPOSITORY, name: 'web', project: { id: PROJECT, name: 'My Project' } });
     if (pathname.endsWith('/definitions')) return Response.json({ value: isSetUp ? [{ id: 6 }, { id: 7, process: { yamlFilename: '/foundry-review.yml' } }] : [] });
     if (init?.method !== 'POST') return Response.json({ value: state.build && searchParams.get('branchName') === 'refs/pull/5/merge' ? [state.build] : [] });
@@ -61,6 +63,15 @@ describe('the review tab', () => {
     state.build = { id: 88, status: 'completed', result: 'partiallySucceeded' };
     await showReviewTab(root, { pipeline, getFeatures: features });
     expect(status()).toContain('had a problem');
+  });
+
+  test('does not start the pipeline for a fork', async () => {
+    const { pipeline, state } = createPipeline({ isFork: true });
+    await showReviewTab(root, { pipeline, getFeatures: features });
+    button().click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(status()).toContain('fork');
+    expect(state.started).toEqual([]);
   });
 
   test('passes on why a review cannot start', async () => {

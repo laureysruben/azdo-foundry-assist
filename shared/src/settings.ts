@@ -74,7 +74,7 @@ export type AutoReview = z.infer<typeof reviewModeSchema>;
 /** One less than a review can look into, because the repository of the pull request counts too. */
 export const MAX_LINKED = MAX_REPOSITORIES - 1;
 // The name and branch end up in a pipeline file, where this starts an expression.
-const pipelineText = z.string().min(1).max(400).refine((text) => !text.includes('${{'), 'not allowed in a pipeline');
+const pipelineText = z.string().min(1).max(400).refine((text) => !text.includes('${{') && !/\p{Cc}/u.test(text), 'not allowed in a pipeline');
 /** Another repository that reviews may look into, for example because it uses this one. */
 export const linkedRepositorySchema = z.object({
   id: projectIdSchema,
@@ -90,7 +90,7 @@ export type LinkedRepository = z.infer<typeof linkedRepositorySchema>;
 /** How pull requests in a project are reviewed. Saved apart from the other settings of the project. */
 export const reviewSettingsSchema = z.object({
   /** An agent pool of your own. Null uses the agents that Microsoft hosts. */
-  pool: z.string().trim().min(1).max(100).nullable().default(null),
+  pool: z.string().trim().pipe(pipelineText.max(100)).nullable().default(null),
   /** Repositories that are not listed follow the default. */
   repositories: z
     .record(projectIdSchema, z.object({ mode: reviewModeSchema.default('first'), linked: z.array(linkedRepositorySchema).max(MAX_LINKED).default([]) }))

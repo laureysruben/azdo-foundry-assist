@@ -143,7 +143,7 @@ describe('the conversation', () => {
   test('searches, then answers with the sources that it was really shown', async () => {
     const ask = model([gaps({ requests: [lookup] }), gaps({ requests: [], usedSources: ['wiki:/P', 'wiki:/P', 'made up'] })]);
     const reply = await converse({ ...options, settings: { lookups: ['wiki'] }, ask: ask as unknown as AskFor });
-    expect(reply).toEqual({ result: { missingDependencies: [], edgeCases: [], openQuestions: ['Q'] }, sources: [source('wiki:/P')] });
+    expect(reply).toEqual({ result: { missingDependencies: [], edgeCases: [], openQuestions: ['Q'] }, sources: [source('wiki:/P')], problems: [] });
     const [first, second] = ask.mock.calls.map(([prompt]) => prompt);
     expect(first!.format!.schema.properties.requests.items.properties.tool).toMatchObject({ enum: ['wiki'] });
     expect(second!.input.startsWith(first!.input)).toBe(true);
@@ -171,6 +171,13 @@ describe('the conversation', () => {
     await expect(run()).rejects.toThrow('refused');
   });
 
+  test('says which search did not work', async () => {
+    const { read } = fakeAzureDevOps({ '/_apis/search/': () => Response.json({}, { status: 403 }) });
+    const runLookup = createProductLookups({ read, root, projectId: PROJECT, log: vi.fn() });
+    const ask = model([gaps({ requests: [lookup, lookup] }), gaps({ requests: [] })]);
+    expect((await converse({ ...options, settings: { lookups: ['wiki'] }, runLookup, ask: ask as unknown as AskFor })).problems).toEqual(['The wiki could not be searched (403).']);
+  });
+
   test('drops an improvement with a source that does not exist', async () => {
     const change = (text: string, from: string) => ({ field: 'title', text, reason: 'r', source: from });
     const ask = model([{ changes: [change('a', ''), change('b', '[profile], profile'), change('c', '#404')], usedSources: [] }]);
@@ -185,7 +192,7 @@ test('drafts a profile from README files, the wiki and work items', async () => 
   const isProjectAdmin = vi.fn(async () => true);
   const recordUsage = vi.fn(async () => undefined);
   const handler = createProfileDraftHandler({
-    isProjectAdmin, getMonthTokens: async () => 0,    readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage, log: vi.fn(), modelFor: () => askModel,
+    isProjectAdmin, reserveTokens: async () => true, readAs, organization: 'our-org', getProjectSettings: vi.fn(), useDailyLimit: async () => true, recordUsage, log: vi.fn(), modelFor: () => askModel,
     verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), authorize: async () => ({ ok: true, deployment: 'm', dailyLimit: 5, monthlyTokens: 1_000 }),
   });
   const send = (body: unknown) => handler(new Request('http://x', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) }));

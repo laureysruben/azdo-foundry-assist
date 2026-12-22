@@ -31,13 +31,13 @@ export function createPanel(root: HTMLElement, { getFeatures, readItem, ask, act
     status.textContent = 'Working…';
     try {
       const item = await readItem();
-      const { result, usage, sources } = await ask(feature, item, signal);
+      const { result, usage, sources, problems } = await ask(feature, item, signal);
       // Suggestions only count as shown once they are on screen.
       const waiting: Feedback[] = [];
       let track: Actions['track'] = (feedback) => { waiting.push(feedback); };
       const view = await VIEWS[feature](result, item, { ...lockedActions, track: (feedback) => track(feedback) });
       if (signal.aborted) return;
-      output.replaceChildren(...view, ...showSources(sources));
+      output.replaceChildren(...view, ...showSources(sources), ...problems.map((problem) => el('p', { className: 'hint' }, problem)));
       track = actions.track;
       waiting.forEach((feedback) => actions.track(feedback));
       status.textContent = describeUsage(usage);

@@ -29,6 +29,8 @@ const wikisSchema = z.object({ value: z.array(z.object({ id: z.string(), reposit
 export interface LookupAnswer {
   readonly text: string;
   readonly sources: readonly Source[];
+  /** Why it could not search, for the person who asked. */
+  readonly problem?: string;
 }
 export type RunProductLookup = (lookup: ProductLookup) => Promise<LookupAnswer>;
 type Search = (query: string) => Promise<LookupAnswer>;
@@ -101,12 +103,14 @@ export function createProductLookups({ read, root, projectId, log }: LookupOptio
     try {
       return await searches[tool](query.trim());
     } catch (error) {
-      log('info', 'Search failed', { tool, projectId, ...describeError(error) });
-      return { text: 'This search is not available.', sources: [] }; // for example no permission, or code search is not installed
+      const details = describeError(error);
+      log('info', 'Search failed', { tool, projectId, ...details });
+      return { text: 'This search is not available.', sources: [], problem: `${SEARCH_NAMES[tool]} could not be searched (${details.status ?? details.error}).` }; // for example no permission, or code search is not installed
     }
   };
 }
 
+const SEARCH_NAMES: Readonly<Record<LookupTool, string>> = { workItems: 'Work items', wiki: 'The wiki', code: 'Code' };
 const NOTHING: LookupAnswer = { text: 'Nothing found.', sources: [] };
 function combine(found: readonly { readonly source: Source; readonly text: string }[]): LookupAnswer {
   if (found.length === 0) return NOTHING;

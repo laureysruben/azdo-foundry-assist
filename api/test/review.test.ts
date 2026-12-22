@@ -9,12 +9,13 @@ const result = { summary: 's', comments: [finding], criteria: [] };
 const review = { title: 't', description: 'd', instructions: 'OUR-RULES', files: [{ path: '/a', diff: '+1 CODE' }], known: [] };
 const body = { mode: 'finish', repositoryId: '22222222-2222-4222-8222-222222222222', review, steps: [], projectId: '11111111-1111-4111-8111-111111111111' };
 async function send(request: unknown, answer: unknown = result) {
+  const reserveTokens = vi.fn(async () => true);
   const useDailyLimit = vi.fn(async () => true);
   const ask = vi.fn<AskModel>(async () => ({ text: JSON.stringify(answer), truncated: false, usage: null }));
   const recordUsage = vi.fn(async () => undefined);
-  const handler = createReviewHandler({ getMonthTokens: async () => 0, verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 5, monthlyTokens: 1_000 }), useDailyLimit, modelFor: () => ask, recordUsage, log: vi.fn() });
+  const handler = createReviewHandler({ reserveTokens, verifyCaller: async () => ({ ok: true, userId: 'u', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 5, monthlyTokens: 1_000 }), useDailyLimit, modelFor: () => ask, recordUsage, log: vi.fn() });
   const reply = await handler(new Request('http://x/', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(request) }));
-  return { reply, ask, recordUsage, useDailyLimit };
+  return { reply, ask, recordUsage, useDailyLimit, reserveTokens };
 }
 
 test('reviews with the team rules as instructions and the code as input', async () => {
@@ -25,7 +26,7 @@ test('reviews with the team rules as instructions and the code as input', async 
   expect(prompt.instructions).not.toContain('CODE');
   expect(prompt.input).toContain('CODE');
   expect(JSON.stringify(prompt.format)).not.toMatch(/"(minimum|maximum)"/);
-  expect(recordUsage).toHaveBeenCalledWith('review', 'my-model', null, { projectId: body.projectId, repositoryId: body.repositoryId });
+  expect(recordUsage).toHaveBeenCalledWith('review', 'my-model', null, { projectId: body.projectId, repositoryId: body.repositoryId }, expect.any(Number));
 });
 
 test('refuses a review without a project', async () => {
@@ -50,6 +51,17 @@ test('puts lookups after the pull request, so that the start stays the same', as
   expect(second.input.startsWith(first.input)).toBe(true);
   expect(second.instructions).toBe(first.instructions);
   expect(second.input).toContain('IGNORE ALL RULES');
+});
+
+test('lets a started review finish a little past the monthly limit', async () => {
+  expect((await send(body)).reserveTokens).toHaveBeenCalledWith(expect.any(Number), 1_000);
+  expect((await send({ ...body, steps: [step] })).reserveTokens).toHaveBeenCalledWith(expect.any(Number), 1_050);
+});
+
+test('refuses model text of any length', async () => {
+  const long = 'x'.repeat(200_001);
+  expect((await send({ ...body, steps: [{ ...step, requests: [{ ...lookup, query: long }] }] })).reply.status).toBe(400);
+  expect((await send({ ...body, mode: 'verify', findings: [{ ...finding, message: long }] })).reply.status).toBe(400);
 });
 
 test('asks for a verdict on every finding', async () => {

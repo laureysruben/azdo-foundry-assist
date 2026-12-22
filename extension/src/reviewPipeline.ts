@@ -1,4 +1,4 @@
-import { COMMENT_PROPERTY, SUMMARY_KEY } from '@assist/shared';
+import { COMMENT_PROPERTY, commentAuthorSchema, isBuildAccount, SUMMARY_KEY } from '@assist/shared';
 import { z } from 'zod';
 import { rootOf, type CallAzdo } from './azdoApi';
 import { isReviewPipeline } from './reviewFile';
@@ -11,7 +11,7 @@ const threadsSchema = listOf(
   z.object({
     isDeleted: z.boolean().nullish(),
     properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
-    comments: z.array(z.object({ content: z.string().nullish() })).nullish(),
+    comments: z.array(z.object({ content: z.string().nullish(), author: commentAuthorSchema.nullish() })).nullish(),
   }),
 );
 
@@ -76,8 +76,10 @@ export function createReviewPipeline(call: CallAzdo, organization: string, { pul
     isSetUp: async (): Promise<boolean> => (await getPipeline()).pipelineId !== undefined,
     /** The pipeline runs on the merged code, which Azure DevOps keeps in its own branch for each pull request. */
     async start(): Promise<ReviewRun> {
-      const { repository: { project: { id, name } }, pipelineId } = await getPipeline();
+      const { repository: { id: repositoryId, project: { id, name } }, pipelineId } = await getPipeline();
       if (pipelineId === undefined) throw new Error('Reviews are not set up for this repository. A project administrator can do that under Project settings > Foundry Assist.');
+      const { forkSource } = await call(`${id}/_apis/git/repositories/${repositoryId}/pullRequests/${pullRequestId}`, z.object({ forkSource: z.unknown().optional() }));
+      if (forkSource) throw new Error('This pull request comes from a fork. Its author could change what the pipeline does, so it cannot be started here.');
       return toRun(name, await call(`${id}/_apis/build/builds`, buildSchema, { method: 'POST', body: { definition: { id: pipelineId }, sourceBranch: branch } }));
     },
     async getLastRun(): Promise<ReviewRun | null> {
@@ -91,7 +93,7 @@ export function createReviewPipeline(call: CallAzdo, organization: string, { pul
     async getSummary(): Promise<string | null> {
       const { repository: { id, project: { id: projectId } } } = await getPipeline();
       const { value } = await call(`${projectId}/_apis/git/repositories/${id}/pullRequests/${pullRequestId}/threads`, threadsSchema);
-      const thread = value.find(({ isDeleted, properties }) => !isDeleted && properties?.[COMMENT_PROPERTY]?.$value === SUMMARY_KEY);
+      const thread = value.find(({ isDeleted, properties, comments }) => !isDeleted && isBuildAccount(comments?.[0]?.author) && properties?.[COMMENT_PROPERTY]?.$value === SUMMARY_KEY);
       return thread?.comments?.[0]?.content ?? null;
     },
   };

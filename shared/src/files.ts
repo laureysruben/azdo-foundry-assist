@@ -4,7 +4,7 @@ import { reviewRulesSchema, type ReviewRules } from './review';
 /** Never sent to the model: generated files, and files that often hold secrets. */
 const ALWAYS_EXCLUDED = [
   '**/{package-lock.json,yarn.lock,pnpm-lock.yaml,packages.lock.json,*.lock}', '**/{dist,node_modules,bin,obj}/**', '**/*.{min.js,min.css,map,snap,svg}',
-  '**/{.env,.env.*,.npmrc,local.settings.json,id_rsa*,id_ed25519*,*.pem,*.key,*.p8,*.pfx,*.p12,*.jks,*.keystore,*.tfstate,*.tfstate.*,*.tfvars}',
+  '**/.aws/**', '**/{.env,.env.*,*.env,.npmrc,.netrc,.git-credentials,local.settings.json,id_rsa*,id_dsa*,id_ecdsa*,id_ed25519*,*.pem,*.key,*.p8,*.pfx,*.p12,*.jks,*.keystore,*.tfstate,*.tfstate.*,*.tfvars}',
 ];
 
 /** Takes paths with or without a leading slash. */

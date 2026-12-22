@@ -16,7 +16,7 @@ Open a work item and find the group **AI assistant**.
 | Test cases | Steps with expected results | Creates the ones you select, after you confirm |
 | Find gaps | Missing dependencies, edge cases and questions | Nothing |
 
-- Check every suggestion. You can change the text before you use it.
+- Check every suggestion, also for facts that nobody gave. The assistant is told to name its source, but it can forget to. You can change the text before you use it.
 - Changes in the form are not saved until you save the work item.
 - **Based on** lists the profile, work items, wiki pages and code that the answer used. Without that list, the answer
   comes only from this work item.
@@ -29,7 +29,7 @@ The review places comments on lines and one summary, which it keeps up to date. 
 - Depending on the repository, it starts for each new pull request, for every update, or only when you ask.
 - To ask, choose **Review with AI** in the menu of the pull request, or on its **AI review** tab. This also works for a draft.
 - **Based on** under a comment names the code that proves it. A comment can still be wrong: resolve it and go on.
-- Acceptance criteria are checked when a work item is linked to the pull request.
+- Acceptance criteria are checked when a work item of the same project is linked to the pull request.
 
 ## When something is wrong
 
@@ -37,5 +37,6 @@ The review places comments on lines and one summary, which it keeps up to date. 
 |---|---|
 | A limit is reached | Your daily limit resets at midnight UTC. For the monthly limit, ask an administrator |
 | Reviews are not set up, or turned off | Ask a project administrator |
-| The last review did not finish | Open the pipeline run from the tab. The step **Review pull request** says why |
+| The last review did not finish, or the last run had a problem | Open the pipeline run from the tab. The step **Review pull request** says why |
+| The wiki or code could not be searched | The answer is made without it. You may not have access, or the search is not installed |
 | No buttons in the work item | The features are off for this project or for you |

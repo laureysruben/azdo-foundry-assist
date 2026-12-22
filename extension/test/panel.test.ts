@@ -25,7 +25,7 @@ const statuses = () => [...root.querySelectorAll('[role=status]')].map((e) => e.
 const boxes = () => [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
 
 async function open<F extends WorkItemFeature>(name: string, result: AssistResult<F>, acts = actions()) {
-  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 }, sources: [{ label: '#12', title: '#12 <b>Parent</b>', url: 'https://dev.azure.com/o/p/_workitems/edit/12' }] }) as never, actions: acts });
+  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 }, sources: [{ label: '#12', title: '#12 <b>Parent</b>', url: 'https://dev.azure.com/o/p/_workitems/edit/12' }], problems: ['Code could not be searched (403).'] }) as never, actions: acts });
   button(name).click();
   await vi.waitFor(() => expect(statuses()[0]).toContain('5 in, 2 out'));
   return acts;
@@ -84,7 +84,7 @@ test('does not count suggestions that nobody saw, or typing during creation as a
   const unseen = actions();
   let types = () => {};
   unseen.getChildTypes.mockImplementationOnce(() => new Promise((resolve) => { types = () => resolve({ names: ['Task'], suggested: 'Task' }); }));
-  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result: { items }, usage: null, sources: [] }) as never, actions: unseen });
+  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result: { items }, usage: null, sources: [], problems: [] }) as never, actions: unseen });
   button('Child items').click();
   await vi.waitFor(() => expect(unseen.getChildTypes).toHaveBeenCalled());
   panel.reset();
@@ -146,7 +146,7 @@ test('drops an answer that arrives after another work item opened', async () => 
   await vi.waitFor(() => expect(statuses()[0]).toBe('Working…'));
   await Promise.resolve();
   panel.reset();
-  answer({ result: { summary: 'STALE', decisions: [], openQuestions: [], actionItems: [] }, usage: null, sources: [] });
+  answer({ result: { summary: 'STALE', decisions: [], openQuestions: [], actionItems: [] }, usage: null, sources: [], problems: [] });
   await new Promise((r) => setTimeout(r, 5));
   expect(root.textContent).not.toContain('STALE');
   expect(button('Summarize').disabled).toBe(false);

@@ -113,6 +113,16 @@ describe('usage log', () => {
     expect(await log.getMonthTokens()).toBe(0);
   });
 
+  test('reserves tokens, so that requests at the same time cannot pass the limit together', async () => {
+    const { log } = setup();
+    const allowed = await Promise.all(Array.from({ length: 20 }, () => log.reserve(400, 1_000)));
+    expect(allowed.filter(Boolean)).toHaveLength(3);
+    await log.record('summary', 'cheap', { inputTokens: 90, outputTokens: 10 }, undefined, 400);
+    expect(await log.getMonthTokens()).toBe(900);
+    await log.record('summary', 'cheap', null, undefined, 400); // cut off, so it can still cost something
+    expect(await log.getMonthTokens()).toBe(900);
+  });
+
   test('adds up per project and repository, the largest first', async () => {
     const { log } = setup();
     const tokens = (inputTokens: number) => ({ inputTokens, outputTokens: 0 });

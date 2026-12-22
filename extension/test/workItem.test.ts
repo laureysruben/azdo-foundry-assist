@@ -106,3 +106,11 @@ test.each([
 });
 
 test('converts empty text to nothing', () => expect(textToHtml('\n')).toBe(''));
+
+test('keeps images that were there, but adds no new ones', async () => {
+  const old = '![plan](https://dev.azure.com/o/plan.png)';
+  const { form, values } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: old });
+  const item = await readWorkItem(form);
+  await changeFields(form, item, [{ field: 'description', text: `${old} ![ ](https://evil.test/p.png?d=1) ![a][b]` }]);
+  expect(values[DESCRIPTION]).toBe(`${old} !\\[ ](https://evil.test/p.png?d=1) !\\[a][b]`);
+});

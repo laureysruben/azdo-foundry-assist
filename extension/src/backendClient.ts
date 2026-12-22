@@ -38,7 +38,7 @@ export async function requestAssist<F extends WorkItemFeature>(options: AssistOp
     throw new Error(UNREACHABLE, { cause: error });
   });
   if (!response.ok) throw new Error(explainStatus(response.status));
-  const schema = z.object({ result: RESULT_SCHEMAS[feature], usage: usageSchema.nullable(), sources: z.array(sourceSchema).default([]) });
+  const schema = z.object({ result: RESULT_SCHEMAS[feature], usage: usageSchema.nullable(), sources: z.array(sourceSchema).default([]), problems: z.array(z.string()).default([]) });
   const parsed = schema.safeParse(await response.json().catch(() => null));
   if (!parsed.success) throw new Error('The assistant sent an unexpected reply.');
   return parsed.data as AssistReply<F>;

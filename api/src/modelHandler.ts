@@ -6,6 +6,11 @@ import { describeError, failure, forMembers, parseJson, success, type Caller, ty
 import type { Authorize, Decision } from './policy';
 import { recordSafely, type Place } from './usage';
 
+/** A review that has started may finish past the monthly limit, so that its tokens were not spent for nothing. */
+const FOLLOW_UP_MARGIN = 1.05;
+/** A rough estimate, only used until the real number is known. */
+const CHARACTERS_PER_TOKEN = 4;
+const TOKENS_PER_ANSWER = 4_000;
 const MODEL_TIMEOUT_MS = 120_000;
 /** Azure ends a request without an answer after 230 seconds. */
 const TOTAL_TIMEOUT_MS = 210_000;
@@ -16,9 +21,9 @@ export interface ModelDependencies {
   /** Decides whether this caller may use the feature in the project, and with which model and limit. */
   readonly authorize: Authorize;
   readonly modelFor: (deployment: string) => AskModel;
-  readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null, place: Place) => Promise<void>;
-  /** All tokens that the organization used this month. */
-  readonly getMonthTokens: () => Promise<number>;
+  readonly recordUsage: (feature: Feature, deployment: string, usage: Usage | null, place: Place, reserved: number) => Promise<void>;
+  /** Takes tokens from the month of the organization. False when its limit is reached. */
+  readonly reserveTokens: (tokens: number, limit: number) => Promise<boolean>;
   readonly log: Log;
 }
 
@@ -44,7 +49,7 @@ interface ModelEndpoint {
 
 /** Logs who, which feature, how long and how many tokens. Never logs input text or model output. */
 export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelDependencies) {
-  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, getMonthTokens, log } = dependencies;
+  const { verifyCaller, authorize, useDailyLimit, modelFor, recordUsage, reserveTokens, log } = dependencies;
   return forMembers(verifyCaller, async (request, caller) => {
     const { userId } = caller;
     if (Number(request.headers.get('content-length')) > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
@@ -67,14 +72,14 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
       return failure(403, 'This feature is turned off here or not available to you.');
     }
     const { deployment, dailyLimit, monthlyTokens } = decision;
+    const reserved = Math.ceil(body.length / CHARACTERS_PER_TOKEN) + TOKENS_PER_ANSWER;
 
     try {
-      // Requests that run at the same time can pass this limit a little.
-      if ((await getMonthTokens()) >= monthlyTokens) {
+      if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) return failure(429, 'You reached the daily limit.');
+      if (!(await reserveTokens(reserved, isFollowUp ? monthlyTokens * FOLLOW_UP_MARGIN : monthlyTokens))) {
         log('error', 'Monthly token limit reached', { monthlyTokens });
         return failure(429, 'The organization reached its monthly limit.');
       }
-      if (!(await useDailyLimit(userId, dailyLimit, isFollowUp))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
       log('error', 'Limit check failed', { userId, ...describeError(error) });
       return failure(503, 'The limits could not be checked. Try again shortly.');
@@ -104,7 +109,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
       log('error', 'Model request failed', { ...details(), ...describeError(error) });
       return failure(502, 'The AI service could not answer. Try again shortly.');
     } finally {
-      await recordSafely(() => recordUsage(feature, deployment, usage, { projectId, ...(repositoryId ? { repositoryId } : {}) }), log);
+      await recordSafely(() => recordUsage(feature, deployment, usage, { projectId, ...(repositoryId ? { repositoryId } : {}) }, reserved), log);
     }
   });
 }

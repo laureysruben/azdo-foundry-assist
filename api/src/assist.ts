@@ -63,6 +63,7 @@ interface ConversationOptions {
 export async function converse({ ask, feature, workItem, context, settings: { lookups }, runLookup, now = Date.now }: ConversationOptions) {
   const startedAt = now();
   const steps: LookupStep[] = [];
+  const problems = new Set<string>();
   const shown = new Map(context.sources.map((source) => [source.label, source]));
 
   while (runLookup && steps.length < MAX_LOOKUP_ROUNDS && now() - startedAt < LOOKUP_TIME_MS) {
@@ -74,12 +75,14 @@ export async function converse({ ask, feature, workItem, context, settings: { lo
     });
     if (!answer) break;
     const requests = (answer.requests ?? []).slice(0, MAX_LOOKUPS_PER_ROUND);
-    if (requests.length === 0) return toReply(feature, answer, shown);
+    if (requests.length === 0) return { ...toReply(feature, answer, shown), problems: [...problems] };
     const results = await Promise.all(requests.map(runLookup));
     results.flatMap(({ sources }) => sources).forEach((source) => shown.set(source.label, source));
+    results.forEach(({ problem }) => problem && problems.add(problem));
     steps.push({ requests, results: results.map(({ text }) => text) });
   }
-  return toReply(feature, await ask(buildPrompt(feature, workItem, { context, steps }), answerSchemaFor(feature)), shown);
+  const answer = await ask(buildPrompt(feature, workItem, { context, steps }), answerSchemaFor(feature));
+  return { ...toReply(feature, answer, shown), problems: [...problems] };
 }
 
 function toReply(feature: WorkItemFeature, answer: { readonly usedSources: readonly string[] }, shown: ReadonlyMap<string, Source>) {

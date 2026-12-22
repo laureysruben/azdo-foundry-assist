@@ -105,7 +105,9 @@ export function createReviewPlanHandler({ verifyCaller, policy, log }: AccessDep
       const plan = await policy.planReview(caller, projectId, repositoryId);
       if (plan.ok) return success({ mode: plan.mode, linked: plan.linked } satisfies ReviewPlan);
       log('info', 'Review refused', { userId: caller.userId, projectId, repositoryId, reason: plan.reason, accountType: caller.descriptor.split(';')[0] });
-      return failure(403, 'Reviews are turned off here or not available to you.');
+      return failure(403, plan.reason === 'turned off'
+        ? 'Reviews are turned off for this project or repository in the Foundry Assist settings.'
+        : `The backend did not recognize this account (${caller.descriptor.split(';')[0]}) as a pipeline.`);
     } catch (error) {
       log('error', 'Access check failed', { userId: caller.userId, ...describeError(error) });
       return failure(503, 'Your access could not be checked. Try again shortly.');

@@ -31,7 +31,7 @@ export function createLinkPicker({ repository, projectId, linked, linkable, onCh
   const open = el('button', { type: 'button', className: 'secondary', ariaLabel: `Choose what reviews of ${repository.name} also read` }, 'Choose');
   const all = el('button', { type: 'button', className: 'secondary' }, 'Link everything in this project');
   const panel = el('div', { hidden: true },
-    el('p', {}, 'Reviews may quote code from these repositories. Everyone who can read the pull request sees those quotes, also without access to the other repository.'),
+    el('p', {}, 'Reviews may quote code from these repositories. Everyone who can read the pull request sees those quotes, also without access to the other repository. Someone who can change the pipeline file in a pull request can read all of their code.'),
     all, filter, list, notice);
 
   const choose = (next: readonly LinkedRepository[]) => {

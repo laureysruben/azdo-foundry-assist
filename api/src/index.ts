@@ -69,7 +69,7 @@ const modelDependencies = (context: InvocationContext) => ({
   authorize: policy.authorize,
   modelFor,
   recordUsage: usageLog.record,
-  getMonthTokens: usageLog.getMonthTokens,
+  reserveTokens: usageLog.reserve,
   log: logTo(context),
 });
 

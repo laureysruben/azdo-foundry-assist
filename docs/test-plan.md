@@ -17,6 +17,8 @@ or the tokens in *Usage* rise much faster than you expect.
       parallelism". Then use an agent pool of your own.
 - [ ] Create a **test repository** in the pilot project with: some code, a function that is used in a second file, a file
       `private/secret.txt` with the text `DO-NOT-SEND`, and `.foundry-review.json` with `{ "exclude": ["private/**"] }`.
+- [ ] Set the **tokens per minute** of the deployment in the Foundry portal to about 300,000, as a brake on costs. If reviews end with
+      "could not answer", raise it.
 - [ ] Create a budget with an email alert in the Azure portal ([Costs](admin-guide.md#costs)).
 
 ## Part 1. The review task of 0.4.0
@@ -56,6 +58,7 @@ git pull
 - [ ] **2.2** Organization settings > Extensions: approve the new permissions. Expected: work items, code, build, wiki, identity and project.
 - [ ] **2.3** Only then **deploy the backend** (step 4). Reload all open Azure DevOps tabs.
 - [ ] **2.4** Organization settings > Foundry Assist > **Test connection**. Expected: "Everything works", and usage of 0.4.0 is still there.
+      *This month* starts at zero with this version, so it is lower than the table.
 - [ ] **2.5** Open a work item and select **Summarize**. Expected: works as before.
 
 **Send back:** a screenshot of the permissions, and any error in 2.4 or 2.5.
@@ -70,7 +73,7 @@ git pull
 - [ ] **3.6** Limit it to an **Azure DevOps group** with the colleague in it. Expected: the button appears within five minutes.
 - [ ] **3.7** The same with an **Entra group**, and with a group **inside** a group. This is the least certain part.
 - [ ] **3.8** Turn off *Test cases* in the project. Expected: gone in that project only.
-- [ ] **3.9** Set *Requests per person per day* to 1. Expected: the second request says that a limit is reached. Set it back.
+- [ ] **3.9** Set *Requests per person per day* to 1. Expected: your next request says that a limit is reached, because you already made some today. Set it back.
 - [ ] **3.10** Set *Tokens per month* to 1. Expected: every request is refused with a clear message. Set it back.
 - [ ] **3.11** Change a setting in two tabs, and save both. Expected: the second one says that someone else changed it.
 
@@ -84,7 +87,7 @@ git pull
       First try a wrong file name. Expected: "does not exist", and nothing is saved.
 - [ ] **4.4** Repeat 4.1 on the same items. Expected: better answers, with **Based on** links that open the right pages.
 - [ ] **4.5** Use *Find gaps* on an item about something that another work item, the wiki or the code describes. Expected: that source is in the list.
-      If never any search result shows up, look in the log of the Function App for `Search failed` and its status.
+      If a search did not work, a line under the answer says which one and with which number. Send that.
 - [ ] **4.6** Search for text that is only in `private/secret.txt`, by naming it in a work item. Expected: never in the answer.
 - [ ] **4.7** Link a work item from another project. Expected: never in the answer or under *Based on*.
 - [ ] **4.8** A new, unsaved work item. Expected: works, without related items.
@@ -105,11 +108,12 @@ Use the test repository. Remove the pipeline and policy of part 1 first, so that
 - [ ] **5.7** The same button as the **colleague**. Expected: works with permission to queue builds, otherwise a clear message.
 - [ ] **5.8** Put an acceptance criterion in a linked work item that the change does not cover. Expected: the summary says so. Push a second commit and ask
       again. Expected: the criteria are still there.
-- [ ] **5.9** Change `private/secret.txt` in a pull request too. Expected: `DO-NOT-SEND` is not in any comment, and the file counts as skipped.
-- [ ] **5.10** Change the mode to *Every update*, then *On request*, then *Off*, then back. After each, look at the branch policy. Expected: automatic, manual,
+- [ ] **5.9** Change `private/secret.txt` in a pull request too. Expected: `DO-NOT-SEND` is not in any comment, and the summary does not name the file.
+- [ ] **5.10** Delete one comment of the review, and ask for a review again. Expected: that comment does not come back, and there is still one summary.
+- [ ] **5.11** Change the mode to *Every update*, then *On request*, then *Off*, then back. After each, look at the branch policy. Expected: automatic, manual,
       disabled, enabled again. With *Off*, the button says that reviews are turned off.
-- [ ] **5.11** Search in a repository with committed build output, if you have one. Expected: the review finds matches in the source.
-- [ ] **5.12** Last: **Remove from selected**. Expected: it names the pipeline it will delete, and leaves the file and pipelines made by hand.
+- [ ] **5.12** Search in a repository with committed build output, if you have one. Expected: the review finds matches in the source.
+- [ ] **5.13** Last: **Remove from selected**. Expected: it names the pipeline it will delete, and leaves the file and pipelines made by hand.
 
 **Send back:** the log of 5.4 and 5.6, and a screenshot of 5.1 and 5.3. If the menu or tab stays empty, open the browser console (F12) and
 send the errors.
@@ -138,7 +142,8 @@ send the errors.
 
 ## Part 7. Linked repositories (0.9)
 
-- [ ] **7.1** Set up a repository again as in 5.2, and choose a second repository under **Also reads**. Expected: a warning about quotes, and a new pull request. Merge it.
+- [ ] **7.1** Set up a repository again as in 5.2, and choose a second repository under **Also reads**. Expected: a warning about quotes, and a new pull request. Merge it,
+      deleting its branch. Then select the repository and save once more. Expected: "ready".
 - [ ] **7.2** Open a pull request that breaks something the second repository uses, such as an endpoint. Choose **Permit** when the run waits.
       Expected: a comment that names the file in the second repository.
 - [ ] **7.3** Put `private/` rules in the second repository too, and repeat. Expected: nothing from that folder.
@@ -157,7 +162,9 @@ send the errors.
 
 ## Part 9. Before calling it 1.0
 
-- [ ] **9.1** Someone from **another organization** opens the backend address and sends a request with their own token. Expected: 401.
-- [ ] **9.2** [Go back to an earlier version](admin-guide.md#go-back-to-an-earlier-version) once and forward again. Expected: settings are still there.
+- [ ] **9.1** Someone from **another organization** opens the backend address and sends a request with their own token. Expected: 401. This matters most if your
+      organization has **public projects**. Then do this test before you let others in.
+- [ ] **9.2** Not tomorrow: [go back to an earlier version](admin-guide.md#go-back-to-an-earlier-version) once and forward again, outside working hours, because 0.4.0
+      has no access rules. Expected: settings are still there.
 - [ ] **9.3** Two weeks of use by colleagues, without open serious problems.
 - [ ] **9.4** A subscription that is allowed for daily team use. The development credit is only for development and testing.

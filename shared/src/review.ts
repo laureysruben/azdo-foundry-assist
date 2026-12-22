@@ -4,6 +4,10 @@ import { usageSchema } from './assist';
 /** Marks the comments of this extension in a pull request. */
 export const COMMENT_PROPERTY = 'FoundryAssist.Key';
 export const SUMMARY_KEY = 'summary';
+export const commentAuthorSchema = z.object({ descriptor: z.string().nullish(), uniqueName: z.string().nullish() });
+/** Only a pipeline writes reviews. Someone else could add the same mark to a comment, to stop or steer a review. */
+export const isBuildAccount = (author: z.infer<typeof commentAuthorSchema> | null | undefined): boolean =>
+  Boolean(author?.descriptor?.startsWith('svc.') || author?.uniqueName?.startsWith('Build\\'));
 
 export const MAX_DIFF_LENGTH = 80_000;
 export const MAX_REVIEW_FILES = 100;
@@ -100,6 +104,10 @@ export const REVIEW_ANSWERS = {
 export type ReviewMode = keyof typeof REVIEW_ANSWERS;
 export type ReviewAnswer<M extends ReviewMode> = z.infer<(typeof REVIEW_ANSWERS)[M]>;
 
+/** Room for everything the model can reasonably write, but not for any amount of text. */
+const MAX_MODEL_TEXT_LENGTH = 200_000;
+const isShort = (value: unknown): boolean => JSON.stringify(value).length <= MAX_MODEL_TEXT_LENGTH;
+
 export const reviewStepRequestSchema = z.object({
   mode: z.enum(['investigate', 'finish', 'verify']),
   repositoryId: z.guid(),
@@ -107,9 +115,10 @@ export const reviewStepRequestSchema = z.object({
   steps: z
     .array(stepSchema)
     .max(MAX_REVIEW_STEPS)
-    .refine((steps) => steps.flatMap(({ results }) => results).reduce((sum, { length }) => sum + length, 0) <= MAX_LOOKUPS_LENGTH, 'too long'),
+    .refine((steps) => steps.flatMap(({ results }) => results).reduce((sum, { length }) => sum + length, 0) <= MAX_LOOKUPS_LENGTH, 'too long')
+    .refine((steps) => isShort(steps.map(({ requests }) => requests)), 'too long'),
   /** Only for "verify". */
-  findings: z.array(commentSchema).max(100).default([]),
+  findings: z.array(commentSchema).max(100).refine(isShort, 'too long').default([]),
 });
 export type ReviewStepRequest = z.infer<typeof reviewStepRequestSchema>;
 

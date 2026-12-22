@@ -61,7 +61,7 @@ test('suggests a fitting child type', async () => {
 });
 
 test('asks the backend and checks its reply', async () => {
-  const good = { result: { criteria: ['a'] }, usage: null, sources: [] };
+  const good = { result: { criteria: ['a'] }, usage: null, sources: [], problems: ['Code could not be searched (403).'] };
   const fetchFn = reply(good);
   const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', projectId: 'p1', workItem: text, workItemId: 7, fetchFn: fn });
   expect(await ask(fetchFn)).toEqual(good);

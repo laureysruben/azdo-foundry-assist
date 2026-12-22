@@ -184,6 +184,7 @@ test('tells a pipeline how to review, or refuses', async () => {
       new Request(`http://x/api/review/plan${query}`, { headers: { authorization: 'Bearer t' } }));
   expect((await ask(async () => ({ ok: true, mode: 'every', linked: [] }))).jsonBody).toEqual({ mode: 'every', linked: [] });
   expect((await ask(async () => ({ ok: false, reason: 'turned off' }))).status).toBe(403);
+  expect((await ask(async () => ({ ok: false, reason: 'not a pipeline' }))).jsonBody).toEqual({ message: expect.stringContaining('(d) as a pipeline') });
   expect((await ask(async () => { throw new Error('down'); })).status).toBe(503);
   expect((await ask(vi.fn(), `?project=${PROJECT}`)).status).toBe(400);
 });

@@ -15,7 +15,10 @@ export interface Place {
   readonly repositoryId?: string;
 }
 export interface UsageLog {
-  record(feature: string, deployment: string, usage: Usage | null, place?: Place): Promise<void>;
+  /** Takes tokens from this month before a request starts, so that requests at the same time cannot pass the limit together. False when the limit is reached. */
+  reserve(tokens: number, limit: number): Promise<boolean>;
+  /** Replaces the reserved tokens by the real ones. Without usage they stay, because Azure can still charge a request that was cut off. */
+  record(feature: string, deployment: string, usage: Usage | null, place?: Place, reserved?: number): Promise<void>;
   /** All tokens since the start of the month. */
   getMonthTokens(): Promise<number>;
   report(): Promise<Pick<UsageResponse, 'days' | 'rows'>>;
@@ -55,17 +58,18 @@ export function createUsageLog({ counters, months, places, prices, now = () => n
   };
 
   return {
-    async record(feature, deployment, usage, place) {
+    reserve: (tokens, limit) => months.add(monthKey(), { tokens }, ({ tokens: used = 0 }) => used < limit),
+    async record(feature, deployment, usage, place, reserved = 0) {
       const { inputTokens, outputTokens } = usage ?? { inputTokens: 0, outputTokens: 0 };
       const amounts = { requests: 1, inputTokens, outputTokens };
       const partitionKey = toDayKey(now());
       await Promise.all([
-        months.add(monthKey(), { tokens: inputTokens + outputTokens }),
+        months.add(monthKey(), { tokens: usage ? inputTokens + outputTokens - reserved : 0 }),
         counters.add({ partitionKey, rowKey: [feature, deployment].join(KEY_SEPARATOR) }, amounts),
         ...(place ? [places.add({ partitionKey, rowKey: [place.projectId, place.repositoryId ?? '', deployment].join(KEY_SEPARATOR) }, amounts)] : []),
       ]);
     },
-    getMonthTokens: async () => (await months.get(monthKey())).tokens ?? 0,
+    getMonthTokens: async () => Math.max(0, (await months.get(monthKey())).tokens ?? 0),
     async report() {
       const rows = (await listRecent(counters)).map(([key, totals]) => {
         const [feature = '', deployment = ''] = key.split(KEY_SEPARATOR);

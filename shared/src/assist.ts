@@ -67,4 +67,6 @@ export interface AssistReply<F extends WorkItemFeature> {
   readonly result: AssistResult<F>;
   readonly usage: Usage | null;
   readonly sources: readonly Source[];
+  /** Searches that did not work, so that a missing source is explained. */
+  readonly problems: readonly string[];
 }

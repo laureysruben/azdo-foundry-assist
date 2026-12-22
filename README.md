@@ -268,9 +268,13 @@ more; 0 reviews only the changed lines.
 
 Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
 Other files in the repository can be, not only changed ones, so exclude folders that your team may not share with the model.
+A path in `exclude` starts at the top folder. Use `**/appsettings.json` for a file in any folder.
 
 People who can change `foundry-review.yml` in a pull request also control what that build does, like with
-any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
+any pipeline. They can then read every repository that the build account can read, linked ones included. To check such changes
+before the merge, add yourself under **Automatically included reviewers** in the branch policy, for the path `/foundry-review.yml`.
+That does not stop the run itself, so only link repositories that everyone who can push here may read.
+Reviews cannot be started from the menu for a pull request from a fork.
 
 ### Other repositories
 
