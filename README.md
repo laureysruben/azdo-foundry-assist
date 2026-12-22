@@ -198,6 +198,23 @@ These app settings on the Function App hold the defaults:
 
 Creating the backend again with the Bicep template replaces settings you changed by hand.
 
+## Knowledge of the product
+
+For each work item, the model also gets:
+
+- The **product profile**: one Markdown page about what the product does, who uses it, its terms and rules. Choose it in
+  the project settings. **Draft it for me** writes a first version from the wiki, README files and recent
+  work items. It does not save it: check it, then add it to your wiki or a repository.
+- The parent, sibling, child and linked work items in the same project.
+
+For **Improve**, **Child items** and **Find gaps** it can also search work items, the wiki and the code of the project, a few
+times per question. Each of these can be turned off in the project settings. Code search needs Microsoft's
+[Code Search](https://marketplace.visualstudio.com/items?itemName=ms.vss-code-search) extension, and leaves out what
+`.foundry-review.json` in that repository excludes.
+
+Everything is read with the permissions of the person who asks. The panel lists what the answer is **based on**. An
+improvement may only add a fact when it names one of those sources.
+
 ## Pull request reviews
 
 Project settings > Extensions > **Foundry Assist** lists the repositories of the project. A project administrator:
@@ -212,7 +229,7 @@ Project settings > Extensions > **Foundry Assist** lists the repositories of the
 | New pull requests (default) | Once, when the pull request opens or stops being a draft. The pipeline also starts after a push, but then stops without using tokens |
 | Every update | Also after every push |
 | On request | Only when someone asks for it |
-| Off | Never. The backend also refuses requests |
+| Off | Never. The backend also refuses requests, and the policies of the pipeline are switched off |
 
 **Review with AI** in the menu of a pull request, and on its **AI review** tab, starts a review at any time, also for a
 draft or a commit that was reviewed before. It needs the permission to queue builds.

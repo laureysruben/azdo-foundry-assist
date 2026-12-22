@@ -38,7 +38,9 @@ const features = async () => ['review' as const];
 describe('the review tab', () => {
   test('starts a review of this pull request and follows it', async () => {
     const { pipeline, state } = createPipeline();
-    await showReviewTab(root, { pipeline, getFeatures: features });
+    const getFeatures = vi.fn(features);
+    await showReviewTab(root, { pipeline, getFeatures });
+    expect(getFeatures).toHaveBeenCalledWith(PROJECT, REPOSITORY);
     expect(status()).toContain('no review');
     expect(root.textContent).toContain('Adds <b>');
     expect(root.querySelector('b')).toBeNull();

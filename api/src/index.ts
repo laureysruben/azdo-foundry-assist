@@ -1,12 +1,13 @@
+import { MAX_REVIEW_CALLS } from '@assist/shared';
 import { app, type InvocationContext } from '@azure/functions';
 import { TableClient } from '@azure/data-tables';
 import { AzureCliCredential, getBearerTokenProvider, ManagedIdentityCredential } from '@azure/identity';
 import OpenAI from 'openai';
 import { createStatusHandler, createUsageHandler } from './admin';
 import { createAssistHandler } from './assist';
+import { createAzdoReader } from './azdoReader';
 import { loadConfig } from './config';
 import { createCounters } from './counters';
-import { MAX_REVIEW_CALLS } from '@assist/shared';
 import { createDailyLimit, createReviewLimit } from './dailyLimit';
 import { createDirectory } from './directory';
 import { createFeedbackHandler, reportOutcomes } from './feedback';
@@ -14,6 +15,7 @@ import { createModel } from './foundry';
 import type { Log } from './http';
 import { verifyCaller } from './identity';
 import { createPolicy } from './policy';
+import { createProfileDraftHandler } from './profileDraft';
 import { createReviewHandler } from './review';
 import { createAccessHandler, createReviewPlanHandler, createSettingsHandler } from './settings';
 import { createSettingsStore } from './settingsStore';
@@ -69,10 +71,24 @@ const modelDependencies = (context: InvocationContext) => ({
   log: logTo(context),
 });
 
+const productDependencies = (context: InvocationContext) => ({
+  ...modelDependencies(context),
+  readAs: createAzdoReader(config.organization),
+  organization: config.organization,
+  getProjectSettings: async (projectId: string) => (await store.getProject(projectId)).settings,
+});
+
 app.http('assist', {
   methods: ['POST'],
   authLevel: 'anonymous',
-  handler: (request, context) => createAssistHandler(modelDependencies(context))(request),
+  handler: (request, context) => createAssistHandler(productDependencies(context))(request),
+});
+
+app.http('profile-draft', {
+  route: 'profile/draft',
+  methods: ['POST'],
+  authLevel: 'anonymous',
+  handler: (request, context) => createProfileDraftHandler(productDependencies(context))(request),
 });
 
 // Pipelines share one identity per project, so reviews have their own limit.

@@ -1,4 +1,4 @@
-import { WORK_ITEM_FEATURES, type AssistReply, type Feature, type Feedback, type Usage, type WorkItemFeature } from '@assist/shared';
+import { WORK_ITEM_FEATURES, type AssistReply, type Feature, type Feedback, type Source, type Usage, type WorkItemFeature } from '@assist/shared';
 import { el, messageOf } from './dom';
 import { FEATURE_NAMES } from './featureNames';
 import { VIEWS, type Actions } from './views';
@@ -31,13 +31,13 @@ export function createPanel(root: HTMLElement, { getFeatures, readItem, ask, act
     status.textContent = 'Working…';
     try {
       const item = await readItem();
-      const { result, usage } = await ask(feature, item, signal);
+      const { result, usage, sources } = await ask(feature, item, signal);
       // Suggestions only count as shown once they are on screen.
       const waiting: Feedback[] = [];
       let track: Actions['track'] = (feedback) => { waiting.push(feedback); };
       const view = await VIEWS[feature](result, item, { ...lockedActions, track: (feedback) => track(feedback) });
       if (signal.aborted) return;
-      output.replaceChildren(...view);
+      output.replaceChildren(...view, ...showSources(sources));
       track = actions.track;
       waiting.forEach((feedback) => actions.track(feedback));
       status.textContent = describeUsage(usage);
@@ -93,6 +93,12 @@ export function createPanel(root: HTMLElement, { getFeatures, readItem, ask, act
     if (buttons.every((button) => button.hidden)) status.textContent = 'The assistant is turned off here or not available to you.';
   };
   return { load, reset };
+}
+
+function showSources(sources: readonly Source[]): HTMLElement[] {
+  if (sources.length === 0) return [];
+  const links = sources.map(({ title, url }) => el('li', {}, el('a', { href: url, target: '_blank', rel: 'noopener' }, title)));
+  return [el('h3', {}, 'Based on'), el('ul', {}, ...links)];
 }
 
 function describeUsage(usage: Usage | null): string {

@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { MAX_EARLIER_LENGTH, SEVERITIES, type AutoReview, type ReviewComment, SUMMARY_KEY } from '@assist/shared';
 import type { AskReview } from './backend';
 import { collectContext } from './context';
-import { createExclusions, type IsExcluded } from './exclusions';
+import { createExclusions, type IsExcluded } from '@assist/shared/files';
 import { collectFiles, type ReviewedFile } from './files';
 import { investigate } from './investigate';
 import { createLookups } from './lookups';
 import { defuse } from './markdown';
 import type { OwnThread, PullRequestClient } from './pullRequest';
 import type { Repository } from './repositories';
-import { parseRules, RULES_PATH } from './rules';
+import { parseRules, RULES_PATH } from '@assist/shared/files';
 import { asCode, describeReview, readMarker, toMarker } from './summary';
 
 const MAX_KNOWN = 100;

@@ -44,11 +44,11 @@ export const VIEWS: { readonly [F in WorkItemFeature]: View<F> } = {
     const useful = changes.filter(({ field, text }, index) =>
       Boolean(item.text[field]) && text.trim() !== '' && text !== item.text[field] && changes.findIndex((c) => c.field === field) === index);
     if (useful.length === 0) return [el('p', {}, 'No improvements needed.')];
-    const rows = useful.map(({ field, text, reason }) => {
+    const rows = useful.map(({ field, text, reason, source }) => {
       const rich = hasRichContent(item, field);
       const input = textBox(`New ${FIELD_LABELS[field]}`, text);
       const row = selectable(FIELD_LABELS[field], !rich, [
-        el('p', {}, reason),
+        el('p', {}, source ? `${reason} New facts come from: ${source}` : reason),
         ...(rich ? [el('p', { className: 'warning' }, 'Replacing this field removes its formatting, such as images, links, tables, code and numbering.')] : []),
         el('h4', {}, 'Now'),
         el('p', { className: 'before' }, item.text[field]),

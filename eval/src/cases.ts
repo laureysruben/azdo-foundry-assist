@@ -17,7 +17,7 @@ const expectSchema = z.strictObject({
   commentOn: z.array(z.object({ path: z.string(), line: z.number().int() })).default([]),
 });
 export const caseSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('workItem'), name: z.string(), feature: z.enum(WORK_ITEM_FEATURES), workItem: workItemSchema, expect: expectSchema }),
+  z.strictObject({ kind: z.literal('workItem'), name: z.string(), feature: z.enum(WORK_ITEM_FEATURES), workItem: workItemSchema, /** To compare answers with and without a product profile. */ profile: z.string().default(''), expect: expectSchema }),
   z.strictObject({ kind: z.literal('review'), name: z.string(), review: reviewRequestSchema, expect: expectSchema }),
 ]);
 export type EvaluationCase = z.infer<typeof caseSchema>;
@@ -33,7 +33,7 @@ export interface CaseResult {
 /** Asks the model with the same prompts as the backend, and checks the answer against fixed rules. */
 export async function runCase(testCase: EvaluationCase, ask: AskModel): Promise<CaseResult> {
   const isReview = testCase.kind === 'review';
-  const prompt = isReview ? buildReviewPrompt({ mode: 'finish', review: testCase.review, steps: [], findings: [] }) : buildPrompt(testCase.feature, testCase.workItem);
+  const prompt = isReview ? buildReviewPrompt({ mode: 'finish', review: testCase.review, steps: [], findings: [] }) : buildPrompt(testCase.feature, testCase.workItem, { context: { profile: testCase.profile, related: [] } });
   const schema: z.ZodType = isReview ? reviewResultSchema : RESULT_SCHEMAS[testCase.feature];
   try {
     const { text, truncated, usage } = await ask(prompt, AbortSignal.timeout(TIMEOUT_MS));

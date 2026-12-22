@@ -58,6 +58,8 @@ describe('policy', () => {
     const policy = setup({}, {}, undefined, { repositories: { [PROJECT]: { mode: 'off' } } });
     const other = GROUP.id;
     expect(await policy.authorize(pipeline, 'review', PROJECT, PROJECT.toUpperCase())).toEqual({ ok: false, reason: 'turned off' });
+    expect(await policy.featuresFor(caller, PROJECT, PROJECT)).not.toContain('review');
+    expect(await policy.featuresFor(caller, PROJECT, other)).toContain('review');
     expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: false, reason: 'turned off' });
     expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first' });
     expect(await policy.planReview(caller, PROJECT, other)).toEqual({ ok: false, reason: 'not a pipeline' });

@@ -8,7 +8,7 @@ import { defuse } from '../src/markdown';
 import { createPullRequestClient, type PullRequestClient } from '../src/pullRequest';
 import type { Repository } from '../src/repositories';
 import { reviewPullRequest } from '../src/review';
-import { parseRules } from '../src/rules';
+import { parseRules } from '@assist/shared/files';
 
 const environment: Environment = { collectionUrl: 'https://dev.azure.com/our-org/', projectId: 'proj', repositoryId: 'repo', pullRequestId: 5, token: 'job-token', repositoryName: 'web', sourcesDirectory: '/agent/s', isRequested: false, startCommit: '' };
 const PULL_REQUEST = '/our-org/proj/_apis/git/repositories/repo/pullRequests/5';

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import OpenAI from 'openai';
-import { WORK_ITEM_FEATURES } from '@assist/shared';
+import { projectSettingsSchema, WORK_ITEM_FEATURES } from '@assist/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createAssistHandler } from '../src/assist';
 import { createModel } from '../src/foundry';
@@ -13,7 +13,7 @@ const servers: Server[] = [];
 afterEach(() => { servers.splice(0).forEach((s) => { s.closeAllConnections(); s.close(); }); });
 
 type Reply = { status?: number; json: unknown };
-type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage'>>;
+type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage' | 'readAs'>>;
 async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const calls: { path: string; body: any }[] = [];
   const server = createServer((req, res) => {
@@ -30,7 +30,9 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const client = new OpenAI({ baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1/`, apiKey: 'test', maxRetries: 0 });
   const log = vi.fn();
   const recordUsage = vi.fn(options.recordUsage ?? (async () => undefined));
+  const readAs = options.readAs ?? (() => async () => { throw new Error('no context'); });
   const handler = createAssistHandler({
+    readAs, organization: 'our-org', getProjectSettings: async () => projectSettingsSchema.parse({ lookups: [] }),
     verifyCaller: async () => ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 7 }), useDailyLimit: async () => true,
     ...options, recordUsage, log, modelFor: (deployment) => createModel({ client, deployment }),
   });
@@ -39,7 +41,8 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   return { calls, log, recordUsage, send };
 }
 
-const answer = { summary: 'Users cannot log in.', decisions: [], openQuestions: ['Since when?'], actionItems: [] };
+const answer = { summary: 'Users cannot log in.', decisions: [], openQuestions: ['Since when?'], actionItems: [], usedSources: [] };
+const { usedSources: _unused, ...shownAnswer } = answer;
 const responses = (text: string, status = 'completed'): Reply => ({ json: {
   id: 'r', object: 'response', status, usage: { input_tokens: 50, output_tokens: 7 },
   output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
@@ -53,7 +56,7 @@ describe('POST /api/assist', () => {
     const { send, calls, recordUsage } = await setup({ '/responses': responses(JSON.stringify(answer)) });
     const reply = await send(summary);
     expect(reply.status).toBe(200);
-    expect(reply.jsonBody).toEqual({ result: answer, usage: { inputTokens: 50, outputTokens: 7 } });
+    expect(reply.jsonBody).toEqual({ result: shownAnswer, sources: [], usage: { inputTokens: 50, outputTokens: 7 } });
     expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', { inputTokens: 50, outputTokens: 7 });
     expect(calls[0]!.body).toMatchObject({ model: 'my-model', store: false, text: { format: { type: 'json_schema', name: 'summary', strict: true } } });
     expect(calls[0]!.body.instructions).not.toContain('SECRET-DETAIL');
@@ -87,7 +90,7 @@ describe('POST /api/assist', () => {
       '/responses': { status: 400, json: { error: { message: 'Model not supported' } } },
       '/chat/completions': { json: { choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 6 } } },
     });
-    expect((await send(summary)).jsonBody).toEqual({ result: answer, usage: { inputTokens: 5, outputTokens: 6 } });
+    expect((await send(summary)).jsonBody).toEqual({ result: shownAnswer, sources: [], usage: { inputTokens: 5, outputTokens: 6 } });
     expect(calls[1]!.body.response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'summary', strict: true } });
   });
 

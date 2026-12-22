@@ -40,6 +40,6 @@ test('counts how people resolved our comments, and nobody else\'s', async () => 
 });
 
 test('a fact that only the reason mentions still counts as lost', async () => {
-  const change = { field: 'reproSteps', text: 'Upload a large file', reason: 'Mentions 25 MB and error 413' };
+  const change = { field: 'reproSteps', text: 'Upload a large file', reason: 'Mentions 25 MB and error 413', source: '' };
   expect((await runCase(example('improve'), answers({ changes: [change] }))).problems).toEqual(['Does not mention: 25 ?MB', 'Does not mention: 413']);
 });

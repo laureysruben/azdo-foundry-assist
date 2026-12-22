@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOOKUP_TOOLS } from './assist';
 import { FEATURES, featureSchema, type Feature } from './admin';
 
 const MAX_PEOPLE = 100;
@@ -54,6 +55,10 @@ export type OrganizationSettings = z.infer<typeof organizationSettingsSchema>;
 export const projectSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   disabledFeatures: z.array(featureSchema).default([]),
+  /** A Markdown file about the product, which the model reads with every work item. */
+  profile: z.object({ repositoryId: z.guid(), path: z.string().trim().min(2).max(500).startsWith('/') }).nullable().default(null),
+  /** Where the model may search for more background. */
+  lookups: z.array(z.enum(LOOKUP_TOOLS)).default([...LOOKUP_TOOLS]),
 });
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 

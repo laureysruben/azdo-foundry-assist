@@ -2,11 +2,10 @@ import type { AutoReview } from '@assist/shared';
 import { z } from 'zod';
 import { AzdoError, rootOf, type CallAzdo } from './azdoApi';
 import { isSameFile, REVIEW_FILE } from './reviewFile';
-import { findPipelines } from './reviewPipeline';
+import { findPipelines, PIPELINE_FOLDER, type FoundPipeline } from './reviewPipeline';
 
 const SETUP_BRANCH = 'refs/heads/foundry-assist/setup';
 const BUILD_POLICY = '0609b952-1397-4640-95ec-e00a01b2c241';
-const PIPELINE_FOLDER = '\\Foundry Assist';
 const PARALLEL = 4;
 
 const listOf = <T extends z.ZodType>(item: T) => z.object({ value: z.array(item) });
@@ -15,7 +14,10 @@ const repositorySchema = z.object({ id: z.guid(), name: z.string(), defaultBranc
 const policySchema = z.looseObject({
   id: z.number(),
   isEnabled: z.boolean(),
-  settings: z.looseObject({ buildDefinitionId: z.number().optional(), manualQueueOnly: z.boolean().optional() }),
+  settings: z.looseObject({
+    buildDefinitionId: z.number().optional(), manualQueueOnly: z.boolean().optional(),
+    scope: z.array(z.looseObject({ repositoryId: z.string().nullish(), refName: z.string().nullish() })).default([]),
+  }),
 });
 const pullRequestSchema = z.object({ pullRequestId: z.number(), repository: z.object({ id: z.guid() }) });
 type Policy = z.infer<typeof policySchema>;
@@ -28,20 +30,31 @@ export interface RepositorySetup {
   /** The review file on the default branch. Null when there is none. */
   readonly file: string | null;
   readonly setupUrl: string | null;
-  readonly pipelineIds: readonly number[];
+  readonly pipelines: readonly FoundPipeline[];
+  /** Every policy that starts one of these pipelines, also on other branches. */
   readonly policies: readonly Policy[];
 }
-export type SetupStatus = 'empty' | 'off' | 'new' | 'waiting' | 'outdated' | 'unfinished' | 'ready';
+export type SetupStatus = 'empty' | 'off' | 'new' | 'waiting' | 'outdated' | 'unfinished' | 'mismatch' | 'ready';
 
-export function getStatus({ defaultBranch, file, setupUrl, pipelineIds, policies }: RepositorySetup, mode: AutoReview, wantedFile: string): SetupStatus {
+export function getStatus(repository: RepositorySetup, mode: AutoReview, wantedFile: string): SetupStatus {
+  const { defaultBranch, file, setupUrl, pipelines } = repository;
   if (!defaultBranch) return 'empty';
-  if (mode === 'off') return policies.length === 0 ? 'off' : 'unfinished';
+  // First, because it means that reviews start at other moments than the page says.
+  if (!followsMode(repository, mode)) return 'mismatch';
+  if (mode === 'off') return 'off';
   if (setupUrl) return 'waiting';
   if (file === null) return 'new';
   if (!isSameFile(file, wantedFile)) return 'outdated';
-  const isPolicyRight = policies.some(({ isEnabled, settings }) => isEnabled && Boolean(settings.manualQueueOnly) === (mode === 'request'));
-  return pipelineIds.length > 0 && isPolicyRight ? 'ready' : 'unfinished';
+  return pipelines.length > 0 && findMainPolicy(repository)?.isEnabled ? 'ready' : 'unfinished';
 }
+
+const isManual = ({ settings }: Policy) => Boolean(settings.manualQueueOnly);
+const followsMode = ({ policies }: RepositorySetup, mode: AutoReview) =>
+  policies.filter(({ isEnabled }) => isEnabled).every((policy) => mode !== 'off' && isManual(policy) === (mode === 'request'));
+const findMainPolicy = ({ id, defaultBranch, policies }: RepositorySetup) => {
+  const onMain = policies.filter(({ settings }) => settings.scope.some((scope) => scope.refName === defaultBranch && (!scope.repositoryId || scope.repositoryId.toLowerCase() === id.toLowerCase())));
+  return onMain.find(({ isEnabled }) => isEnabled) ?? onMain[0];
+};
 
 export type ReviewSetup = ReturnType<typeof createReviewSetup>;
 
@@ -67,17 +80,17 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
     async load(): Promise<readonly RepositorySetup[]> {
       const [repositories, policies, pullRequests] = await Promise.all([
         call(`${api}/git/repositories`, listOf(repositorySchema)),
-        call(`${api}/policy/configurations`, listOf(policySchema), { query: { policyType: BUILD_POLICY } }),
+        call(`${api}/policy/configurations`, listOf(policySchema), { query: { policyType: BUILD_POLICY, $top: '1000' } }),
         call(`${api}/git/pullrequests`, listOf(pullRequestSchema), { query: { 'searchCriteria.sourceRefName': SETUP_BRANCH, 'searchCriteria.status': 'active' } }),
       ]);
       const usable = repositories.value.filter(({ isDisabled }) => !isDisabled).sort((a, b) => a.name.localeCompare(b.name));
       return mapInBatches(usable, async ({ id, name, defaultBranch }) => {
-        const [file, pipelineIds] = await Promise.all([defaultBranch ? getFile(id) : null, findPipelines(call, project.id, id)]);
+        const [file, pipelines] = await Promise.all([defaultBranch ? getFile(id) : null, findPipelines(call, project.id, id)]);
         const setup = pullRequests.value.find(({ repository }) => repository.id === id);
         return {
-          id, name, defaultBranch, file, pipelineIds,
+          id, name, defaultBranch, file, pipelines,
           setupUrl: setup ? urlOf(name, setup.pullRequestId) : null,
-          policies: policies.value.filter(({ settings }) => settings.buildDefinitionId !== undefined && pipelineIds.includes(settings.buildDefinitionId)),
+          policies: policies.value.filter(({ settings }) => pipelines.some((pipeline) => pipeline.id === settings.buildDefinitionId)),
         };
       });
     },
@@ -99,31 +112,35 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
       return urlOf(name, (await call(`${api}/git/repositories/${id}/pullrequests`, z.object({ pullRequestId: z.number() }), { method: 'POST', body })).pullRequestId);
     },
 
-    /** Creates or changes what is missing: the pipeline, and the policy that starts it. */
-    async finish(repository: RepositorySetup, mode: AutoReview): Promise<void> {
-      const { id, name, defaultBranch, pipelineIds, policies } = repository;
-      if (mode === 'off') return deletePolicies(policies);
-      const manualQueueOnly = mode === 'request';
-      if (policies.length > 0) {
-        for (const policy of policies) {
-          // Keeps what the team changed itself, such as other branches or a path filter.
-          await call(`${api}/policy/configurations/${policy.id}`, z.unknown(), { method: 'PUT', body: { ...policy, isEnabled: true, settings: { ...policy.settings, manualQueueOnly } } });
-        }
-        return;
+    /** Makes the existing policies start at the chosen moment. "Off" switches them off, so that nothing is lost. */
+    async applyMode({ policies }: RepositorySetup, mode: AutoReview): Promise<void> {
+      for (const policy of policies.filter(({ isEnabled }) => isEnabled)) {
+        await updatePolicy(mode === 'off' ? { ...policy, isEnabled: false } : withMode(policy, mode));
       }
-      const buildDefinitionId = pipelineIds[0] ?? (await createPipeline(id, name));
+    },
+
+    /** Creates what is missing: the pipeline, and the policy on the default branch that starts it. */
+    async finish(repository: RepositorySetup, mode: AutoReview): Promise<void> {
+      const { id, name, defaultBranch, pipelines } = repository;
+      const existing = findMainPolicy(repository);
+      if (existing) return updatePolicy({ ...withMode(existing, mode), isEnabled: true });
       const settings = {
-        buildDefinitionId, manualQueueOnly, displayName: 'AI review',
+        buildDefinitionId: pipelines[0]?.id ?? (await createPipeline(id, name)),
+        manualQueueOnly: mode === 'request',
+        displayName: 'AI review',
         queueOnSourceUpdateOnly: true, validDuration: 0, // a new push starts it, a change in the target branch does not
         scope: [{ repositoryId: id, refName: defaultBranch, matchKind: 'exact' }],
       };
       await call(`${api}/policy/configurations`, z.unknown(), { method: 'POST', body: { isEnabled: true, isBlocking: false, type: { id: BUILD_POLICY }, settings } });
     },
 
-    /** Deletes the policy and the pipeline with its runs. The file stays, because removing it needs a pull request. */
-    async remove({ pipelineIds, policies }: RepositorySetup): Promise<void> {
-      await deletePolicies(policies);
-      for (const id of pipelineIds) await call(`${api}/build/definitions/${id}`, z.unknown(), { method: 'DELETE' });
+    /** Deletes the pipelines that the setup made, with their runs and policies. Leaves the file and everything made by hand. */
+    async remove({ pipelines, policies }: RepositorySetup): Promise<void> {
+      const own = pipelines.filter(({ isOwn }) => isOwn).map(({ id }) => id);
+      for (const { id, settings } of policies) {
+        if (own.some((pipelineId) => pipelineId === settings.buildDefinitionId)) await call(`${api}/policy/configurations/${id}`, z.unknown(), { method: 'DELETE' });
+      }
+      for (const id of own) await call(`${api}/build/definitions/${id}`, z.unknown(), { method: 'DELETE' });
     },
   };
 
@@ -131,10 +148,13 @@ export function createReviewSetup(call: CallAzdo, organization: string, project:
     const configuration = { type: 'yaml', path: REVIEW_FILE, repository: { id: repositoryId, type: 'azureReposGit' } };
     return (await call(`${api}/pipelines`, idSchema, { method: 'POST', body: { name: `AI review - ${name}`, folder: PIPELINE_FOLDER, configuration } })).id;
   }
-  async function deletePolicies(policies: readonly Policy[]): Promise<void> {
-    for (const { id } of policies) await call(`${api}/policy/configurations/${id}`, z.unknown(), { method: 'DELETE' });
+  /** Keeps what the team changed itself, such as a path filter. */
+  async function updatePolicy(policy: Policy): Promise<void> {
+    await call(`${api}/policy/configurations/${policy.id}`, z.unknown(), { method: 'PUT', body: policy });
   }
 }
+
+const withMode = (policy: Policy, mode: AutoReview): Policy => ({ ...policy, settings: { ...policy.settings, manualQueueOnly: mode === 'request' } });
 
 async function mapInBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<readonly R[]> {
   const results: R[] = [];

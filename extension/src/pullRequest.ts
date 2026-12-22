@@ -17,6 +17,8 @@ const TOAST_MS = 8_000;
 
 const getRoute = async () => (await (await SDK.getService<IHostNavigationService>(NAVIGATION_SERVICE)).getPageRoute()).routeValues;
 
+const getFeatures = async (projectId: string, repositoryId: string) => getAccess(BACKEND_URL, await SDK.getAccessToken(), projectId, repositoryId);
+
 async function openPipeline(...contexts: unknown[]) {
   const organization = SDK.getHost().name;
   const page = await readPullRequestPage([...contexts, SDK.getConfiguration()], getRoute, SDK.getWebContext().project?.id);
@@ -26,8 +28,12 @@ async function openPipeline(...contexts: unknown[]) {
 async function startFromMenu(context: unknown): Promise<void> {
   const messages = await SDK.getService<IGlobalMessagesService>(MESSAGES_SERVICE);
   try {
-    const { url } = await (await openPipeline(context)).start();
-    messages.addToast({ message: 'The AI review started.', duration: TOAST_MS, callToAction: 'Open', onCallToActionClick: () => window.open(url, '_blank', 'noopener') });
+    const pipeline = await openPipeline(context);
+    const { projectId, repositoryId } = await pipeline.getIds();
+    if (!(await getFeatures(projectId, repositoryId)).includes('review')) throw new Error('Reviews are turned off for this project or repository.');
+    const { url } = await pipeline.start();
+    const navigation = await SDK.getService<IHostNavigationService>(NAVIGATION_SERVICE);
+    messages.addToast({ message: 'The AI review started.', duration: TOAST_MS, callToAction: 'Open', onCallToActionClick: () => navigation.openNewWindow(url, '') });
   } catch (error) {
     messages.addToast({ message: messageOf(error), duration: TOAST_MS });
   }
@@ -41,6 +47,6 @@ startPage(async (root) => {
   }
   void showReviewTab(root, {
     pipeline: await openPipeline(),
-    getFeatures: async (projectId) => getAccess(BACKEND_URL, await SDK.getAccessToken(), projectId),
+    getFeatures,
   });
 });

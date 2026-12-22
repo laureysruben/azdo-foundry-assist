@@ -1,5 +1,5 @@
-import type { ReviewRules } from '@assist/shared';
 import picomatch from 'picomatch';
+import { reviewRulesSchema, type ReviewRules } from './review';
 
 /** Never sent to the model: generated files, and files that often hold secrets. */
 const ALWAYS_EXCLUDED = [
@@ -10,7 +10,7 @@ const ALWAYS_EXCLUDED = [
 /** Takes paths with or without a leading slash. */
 export type IsExcluded = (path: string) => boolean;
 
-export function createExclusions(rules: ReviewRules): IsExcluded {
+export function createExclusions(rules: Pick<ReviewRules, 'exclude'>): IsExcluded {
   // The same letter with an accent can be written in two ways.
   const matches = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)].map((pattern) => pattern.normalize()), { dot: true, nocase: true });
   return (path) => matches(path.replace(/^\//, '').normalize());
@@ -20,4 +20,18 @@ export function createExclusions(rules: ReviewRules): IsExcluded {
 function toPatterns(entry: string): string[] {
   const pattern = entry.replace(/^\/|\/$/g, '');
   return [pattern, `${pattern}/**`];
+}
+
+/** The review rules of a repository. The assistant follows its exclusions too. */
+export const RULES_PATH = '/.foundry-review.json';
+
+/** Broken rules stop the review: guessing could send files that the team meant to exclude. */
+export function parseRules(content: string | null | undefined): ReviewRules {
+  if (content === undefined) return reviewRulesSchema.parse({});
+  if (content === null) throw new Error(`${RULES_PATH} on the target branch is not UTF-8 text, so nothing was reviewed.`);
+  try {
+    return reviewRulesSchema.parse(JSON.parse(content.replace(/^\uFEFF/, '')));
+  } catch (error) {
+    throw new Error(`${RULES_PATH} on the target branch is not valid, so nothing was reviewed.`, { cause: error });
+  }
 }

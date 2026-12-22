@@ -56,8 +56,9 @@ export const createReviewHandler = (dependencies: ModelDependencies) =>
         const request = reviewStepRequestSchema.extend(projectScopeSchema.shape).safeParse(body).data;
         if (!request) return null;
         const resultSchema: z.ZodType = REVIEW_ANSWERS[request.mode];
+        const prompt = buildReviewPrompt(request);
         const isFollowUp = request.steps.length > 0 || request.mode === 'verify';
-        return { feature: 'review', projectId: request.projectId, repositoryId: request.repositoryId, isFollowUp, prompt: buildReviewPrompt(request), resultSchema };
+        return { feature: 'review', projectId: request.projectId, repositoryId: request.repositoryId, isFollowUp, answer: async (ask) => ({ result: await ask(prompt, resultSchema) }) };
       },
     },
     dependencies,

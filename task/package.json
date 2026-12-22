@@ -3,12 +3,8 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "devDependencies": {
-    "@types/picomatch": "^4.0.3"
-  },
   "dependencies": {
     "@assist/shared": "^0.0.1",
-    "diff": "^9.0.0",
-    "picomatch": "^4.0.7"
+    "diff": "^9.0.0"
   }
 }

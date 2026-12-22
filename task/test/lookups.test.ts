@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MAX_LOOKUP_LENGTH, type Lookup } from '@assist/shared';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { createExclusions } from '../src/exclusions';
+import { createExclusions } from '@assist/shared/files';
 import { createLookups, type RunLookup } from '../src/lookups';
 import { describeFolders, findRepositories, type Repository } from '../src/repositories';
-import { parseRules } from '../src/rules';
+import { parseRules } from '@assist/shared/files';
 
 // Uses real Git repositories, because the details of its output matter.
 const root = mkdtempSync(join(tmpdir(), 'assist-'));

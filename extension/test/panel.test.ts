@@ -25,7 +25,7 @@ const statuses = () => [...root.querySelectorAll('[role=status]')].map((e) => e.
 const boxes = () => [...root.querySelectorAll<HTMLInputElement>('input[type=checkbox]')];
 
 async function open<F extends WorkItemFeature>(name: string, result: AssistResult<F>, acts = actions()) {
-  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 } }) as never, actions: acts });
+  createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result, usage: { inputTokens: 5, outputTokens: 2 }, sources: [{ label: '#12', title: '#12 <b>Parent</b>', url: 'https://dev.azure.com/o/p/_workitems/edit/12' }] }) as never, actions: acts });
   button(name).click();
   await vi.waitFor(() => expect(statuses()[0]).toContain('5 in, 2 out'));
   return acts;
@@ -34,18 +34,20 @@ async function open<F extends WorkItemFeature>(name: string, result: AssistResul
 test('shows a summary as text, and leaves out empty parts', async () => {
   await open<'summary'>('Summarize', { summary: '<b>Hi</b>', decisions: [], openQuestions: ['Why?'], actionItems: [] });
   expect(root.querySelector('b')).toBeNull();
-  expect([...root.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Open questions']);
+  expect([...root.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Open questions', 'Based on']);
+  expect(root.querySelector('a')!.textContent).toBe('#12 <b>Parent</b>');
 });
 
 test('puts only selected and edited improvements in the form', async () => {
   const acts = await open<'improve'>('Improve', { changes: [
-    { field: 'title', text: 'New', reason: 'Clearer' },
-    { field: 'description', text: 'New text', reason: 'Clearer' },
-    { field: 'reproSteps', text: 'invented', reason: 'x' },
-    { field: 'title', text: 'Duplicate', reason: 'x' },
+    { field: 'title', text: 'New', reason: 'Clearer', source: '' },
+    { field: 'description', text: 'New text', reason: 'Clearer', source: '#12' },
+    { field: 'reproSteps', text: 'invented', reason: 'x', source: '' },
+    { field: 'title', text: 'Duplicate', reason: 'x', source: '' },
   ] });
   expect(boxes().map((b) => b.checked)).toEqual([true, false]); // the description has an image
   expect(root.textContent).toContain('removes its formatting');
+  expect(root.textContent).toContain('New facts come from: #12');
   root.querySelector('textarea')!.value = 'Edited';
   button('Put selected in the form').click();
   await vi.waitFor(() => expect(statuses()[1]).toMatch(/save the work item/));
@@ -82,7 +84,7 @@ test('does not count suggestions that nobody saw, or typing during creation as a
   const unseen = actions();
   let types = () => {};
   unseen.getChildTypes.mockImplementationOnce(() => new Promise((resolve) => { types = () => resolve({ names: ['Task'], suggested: 'Task' }); }));
-  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result: { items }, usage: null }) as never, actions: unseen });
+  const panel = createPanel(root, { getFeatures: async () => WORK_ITEM_FEATURES, readItem: async () => item, ask: async () => ({ result: { items }, usage: null, sources: [] }) as never, actions: unseen });
   button('Child items').click();
   await vi.waitFor(() => expect(unseen.getChildTypes).toHaveBeenCalled());
   panel.reset();
@@ -144,7 +146,7 @@ test('drops an answer that arrives after another work item opened', async () => 
   await vi.waitFor(() => expect(statuses()[0]).toBe('Working…'));
   await Promise.resolve();
   panel.reset();
-  answer({ result: { summary: 'STALE', decisions: [], openQuestions: [], actionItems: [] }, usage: null });
+  answer({ result: { summary: 'STALE', decisions: [], openQuestions: [], actionItems: [] }, usage: null, sources: [] });
   await new Promise((r) => setTimeout(r, 5));
   expect(root.textContent).not.toContain('STALE');
   expect(button('Summarize').disabled).toBe(false);

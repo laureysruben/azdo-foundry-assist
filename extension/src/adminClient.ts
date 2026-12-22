@@ -2,7 +2,7 @@ import {
   organizationSettingsReplySchema, projectSettingsReplySchema, reviewSettingsReplySchema, statusResponseSchema, usageResponseSchema,
   type OrganizationSettings, type OrganizationSettingsReply, type ProjectSettings, type ProjectSettingsReply, type ReviewSettings, type ReviewSettingsReply, type StatusResponse, type UsageResponse,
 } from '@assist/shared';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { explainStatus, UNREACHABLE } from './backendClient';
 
 interface AdminClientOptions {
@@ -28,12 +28,14 @@ export interface AdminClient {
   saveProjectSettings(projectId: string, settings: ProjectSettings, version: string | null): Promise<ProjectSettingsReply>;
   getReviewSettings(projectId: string): Promise<ReviewSettingsReply>;
   saveReviewSettings(projectId: string, settings: ReviewSettings, version: string | null): Promise<ReviewSettingsReply>;
+  /** A first version of the product profile, written by the model. */
+  draftProfile(projectId: string): Promise<string>;
 }
 
 export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: AdminClientOptions): AdminClient {
-  const call = async <T>(path: string, schema: z.ZodType<T>, messages: Readonly<Record<number, string>> = {}, body?: unknown): Promise<T> => {
+  const call = async <T>(path: string, schema: z.ZodType<T>, messages: Readonly<Record<number, string>> = {}, body?: unknown, method: 'PUT' | 'POST' = 'PUT'): Promise<T> => {
     const headers = { authorization: `Bearer ${await getToken()}`, ...(body ? { 'content-type': 'application/json' } : {}) };
-    const init = body ? { method: 'PUT', headers, body: JSON.stringify(body) } : { headers };
+    const init = body ? { method, headers, body: JSON.stringify(body) } : { headers };
     const response = await fetchFn(new URL(path, backendUrl), init).catch((error: unknown) => {
       throw new Error(UNREACHABLE, { cause: error });
     });
@@ -53,5 +55,6 @@ export function createAdminClient({ backendUrl, getToken, fetchFn = fetch }: Adm
     saveProjectSettings: (projectId, settings, version) => call(projectPath(projectId), projectSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
     getReviewSettings: (projectId) => call(reviewsPath(projectId), reviewSettingsReplySchema, SETTINGS_MESSAGES),
     saveReviewSettings: (projectId, settings, version) => call(reviewsPath(projectId), reviewSettingsReplySchema, SAVE_MESSAGES, { settings, version }),
+    draftProfile: async (projectId) => (await call('/api/profile/draft', z.object({ markdown: z.string() }), {}, { projectId }, 'POST')).markdown,
   };
 }

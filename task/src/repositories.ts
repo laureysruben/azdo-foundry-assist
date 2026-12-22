@@ -2,9 +2,9 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_REPOSITORIES } from '@assist/shared';
 import type { Environment } from './environment';
-import { createExclusions, type IsExcluded } from './exclusions';
+import { createExclusions, type IsExcluded } from '@assist/shared/files';
 import { createGit, readBlob, type Git } from './git';
-import { parseRules, RULES_PATH } from './rules';
+import { parseRules, RULES_PATH } from '@assist/shared/files';
 
 const MAX_FILE_BYTES = 300_000;
 const MAX_FOLDERS = 150;

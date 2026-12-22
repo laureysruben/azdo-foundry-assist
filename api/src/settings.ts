@@ -84,10 +84,10 @@ interface AccessDependencies {
 /** Tells the extension which buttons to show. The other endpoints check the same rules again. */
 export function createAccessHandler({ verifyCaller, policy, log }: AccessDependencies) {
   return forMembers(verifyCaller, async (request, caller) => {
-    const project = readId(request, 'project');
-    if (!project) return failure(400, 'The project is not valid.');
+    const [project, repository] = [readId(request, 'project'), readId(request, 'repository')];
+    if (!project || repository === undefined) return failure(400, 'The project is not valid.');
     try {
-      return success({ features: await policy.featuresFor(caller, project) });
+      return success({ features: await policy.featuresFor(caller, project, repository ?? undefined) });
     } catch (error) {
       log('error', 'Access check failed', { userId: caller.userId, ...describeError(error) });
       return failure(503, 'Your access could not be checked. Try again shortly.');

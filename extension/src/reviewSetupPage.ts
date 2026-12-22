@@ -13,6 +13,7 @@ const STATUS_NAMES: Readonly<Record<SetupStatus, string>> = {
   waiting: 'Waiting for the merge of the setup',
   outdated: 'The pipeline file differs from these settings',
   unfinished: 'File is ready, setup is not finished',
+  mismatch: 'The branch policy starts reviews at another moment than chosen here',
   ready: 'Working',
 };
 
@@ -51,8 +52,8 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
       el('div', { className: 'toolbar row' }, apply, remove),
     );
 
-    const runSelected = async (doing: string, before: () => Promise<void>, step: (row: Row) => Promise<string>) => {
-      const selected = rows.filter(({ box }) => box.checked);
+    const getSelected = () => rows.filter(({ box }) => box.checked);
+    const runSelected = async (selected: readonly Row[], doing: string, before: () => Promise<void>, step: (row: Row) => Promise<string>) => {
       form.disabled = true;
       status.textContent = doing;
       const results: string[] = [];
@@ -68,20 +69,23 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
     };
 
     apply.addEventListener('click', () => {
-      const settings = readSettings(reply.settings, pool, rows);
+      const selected = getSelected();
+      const settings = readSettings(reply.settings, pool, selected);
       const file = createReviewFile(settings.pool);
-      void runSelected('Saving…', async () => { await client.saveReviewSettings(projectId, settings, reply.version); }, (row) => setUp(setup, row, file));
+      void runSelected(selected, 'Saving…', async () => { await client.saveReviewSettings(projectId, settings, reply.version); }, (row) => setUp(setup, row, file));
     });
     remove.addEventListener('click', () => {
-      const names = rows.filter(({ box }) => box.checked).map(({ repository }) => repository.name);
-      if (names.length === 0) { status.textContent = 'Select the repositories first.'; return; }
+      const selected = getSelected();
+      const names = selected.flatMap(({ repository: { pipelines } }) => pipelines.filter(({ isOwn }) => isOwn).map(({ name }) => name));
+      if (names.length === 0) { status.textContent = 'Select repositories that this page has set up. Pipelines made by hand are not removed here.'; return; }
+      form.disabled = true; // so that the choice cannot change while confirming
       const confirm = el('button', { type: 'button' }, 'Delete policies and pipelines');
       const cancel = el('button', { type: 'button', className: 'secondary' }, 'Cancel');
-      cancel.addEventListener('click', () => status.replaceChildren());
+      cancel.addEventListener('click', () => { status.replaceChildren(); form.disabled = false; });
       confirm.addEventListener('click', () => {
-        void runSelected('Removing…', async () => undefined, async ({ repository }) => { await setup.remove(repository); return 'removed. The pipeline file stays in the repository.'; });
+        void runSelected(selected, 'Removing…', async () => undefined, async ({ repository }) => { await setup.remove(repository); return 'removed. The pipeline file stays in the repository, and so does everything made by hand.'; });
       });
-      status.replaceChildren(`This deletes the review policy, the review pipeline and all its runs for: ${names.join(', ')}. It cannot be undone. `, confirm, ' ', cancel);
+      status.replaceChildren(`This deletes these pipelines with all their runs and policies: ${names.join(', ')}. It cannot be undone. `, confirm, ' ', cancel);
     });
     root.replaceChildren(heading(), ...explain(setup.permissionsUrl), form, status, ...describeHistory(reply.history));
   };
@@ -93,12 +97,21 @@ export async function showReviewSetup(root: HTMLElement, { client, setup, projec
 /** Does the next step for one repository, and says what happened. */
 async function setUp(setup: ReviewSetup, { repository, mode }: Row, file: string): Promise<string> {
   const wanted = mode.value as AutoReview;
-  const status = getStatus(repository, wanted, file);
+  const isMismatch = getStatus(repository, wanted, file) === 'mismatch';
+  if (isMismatch) {
+    await setup.applyMode(repository, wanted).catch((error: unknown) => {
+      throw new Error(`the policy was not changed, so reviews still start as before. ${messageOf(error)}`);
+    });
+  }
+  const status = getStatus(isMismatch ? { ...repository, policies: withoutMismatch(repository, wanted) } : repository, wanted, file);
   if (status === 'new' || status === 'outdated') return `merge this pull request, then come back here: ${await setup.proposeFile(repository, file)}`;
   if (status !== 'unfinished') return STATUS_NAMES[status];
   await setup.finish(repository, wanted);
-  return wanted === 'off' ? 'turned off.' : 'ready.';
+  return 'ready.';
 }
+/** The policies as they are after applying the mode. */
+const withoutMismatch = ({ policies }: RepositorySetup, mode: AutoReview) =>
+  policies.map((policy) => (policy.isEnabled ? { ...policy, isEnabled: mode !== 'off', settings: { ...policy.settings, manualQueueOnly: mode === 'request' } } : policy));
 
 function createRow(repository: RepositorySetup, settings: ReviewSettings): Row {
   const saved = getReviewMode(settings, repository.id);
@@ -110,6 +123,7 @@ function createRow(repository: RepositorySetup, settings: ReviewSettings): Row {
 }
 const toTableRow = ({ repository, box, mode, status }: Row) => el('tr', {}, el('td', {}, el('label', {}, box, ` ${repository.name}`)), el('td', {}, mode), el('td', {}, status));
 
+/** Only the selected ones, because only their policies follow the new choice. */
 function readSettings(old: ReviewSettings, pool: HTMLInputElement, rows: readonly Row[]): ReviewSettings {
   const modes = rows.map(({ repository, mode }) => [repository.id.toLowerCase(), { mode: mode.value as AutoReview }]);
   return { ...old, pool: pool.value.trim() || null, repositories: { ...old.repositories, ...Object.fromEntries(modes) } };

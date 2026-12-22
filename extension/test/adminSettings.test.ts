@@ -97,15 +97,24 @@ test('keeps project settings when the projects cannot be loaded', async () => {
 test('a project can turn features off', async () => {
   const reply = { settings: projectSettingsSchema.parse({ disabledFeatures: ['tests'] }), version: 'v1', history: [], available: FEATURES.filter((f) => f !== 'gaps') };
   const saveProjectSettings = vi.fn(async () => reply);
-  await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings }, P1);
+  const draft = vi.fn(async () => '# <b>Shop</b>');
+  await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings }, P1, { getPlaces: async () => [{ id: P2, name: 'Wiki: Shop' }], draft });
   expect(checkbox('Find gaps').parentElement!.textContent).toContain('turned off by the organization');
+  button('Draft it for me').click();
+  await vi.waitFor(() => expect(root.querySelector('textarea')!.value).toBe('# <b>Shop</b>'));
+  const place = [...root.querySelectorAll('select')].at(-1)!;
+  place.value = P2;
+  button('Save settings').click();
+  await vi.waitFor(() => expect(root.querySelector('[role=status]')!.textContent).toContain('Fill in the file'));
+  root.querySelector<HTMLInputElement>('input[placeholder]')!.value = 'Product-profile.md';
+  checkbox('The code').checked = false;
   checkbox('Summarize').checked = false;
   button('Save settings').click();
-  await vi.waitFor(() => expect(saveProjectSettings).toHaveBeenCalledWith(P1, { enabled: true, disabledFeatures: ['summary', 'tests'] }, 'v1'));
+  await vi.waitFor(() => expect(saveProjectSettings).toHaveBeenCalledWith(P1, { enabled: true, disabledFeatures: ['summary', 'tests'], profile: { repositoryId: P2, path: '/Product-profile.md' }, lookups: ['workItems', 'wiki'] }, 'v1'));
 });
 
 test('says why someone cannot see the project settings', async () => {
-  await showProjectSettings(root, { getProjectSettings: async () => { throw new Error('Only administrators.'); }, saveProjectSettings: vi.fn() }, P1);
+  await showProjectSettings(root, { getProjectSettings: async () => { throw new Error('Only administrators.'); }, saveProjectSettings: vi.fn() }, P1, { getPlaces: async () => [], draft: vi.fn() });
   expect(root.textContent).toContain('Only administrators.');
   expect(root.querySelector('button')).toBeNull();
 });

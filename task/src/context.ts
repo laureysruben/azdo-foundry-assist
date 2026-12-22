@@ -1,5 +1,5 @@
 import type { ReviewContext } from '@assist/shared';
-import type { IsExcluded } from './exclusions';
+import type { IsExcluded } from '@assist/shared/files';
 import type { PullRequestClient } from './pullRequest';
 import { describeFolders, type Repository } from './repositories';
 

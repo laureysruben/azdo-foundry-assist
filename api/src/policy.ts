@@ -57,10 +57,13 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
       return decision.ok ? { ok: true, mode } : decision;
     },
     /** What this person can use in the project. "Review" means that they can start one, which their own Azure DevOps permissions decide. */
-    async featuresFor(caller: Caller, projectId: string): Promise<Feature[]> {
+    async featuresFor(caller: Caller, projectId: string, repositoryId?: string): Promise<Feature[]> {
       const [organization, project] = await readBoth(projectId);
       const enabled = FEATURES.filter((feature) => isEnabled(organization, project, projectId, feature));
-      const allowed = await Promise.all(enabled.map(async (feature) => feature === 'review' || hasAccess(caller, organization, feature)));
+      const allowed = await Promise.all(enabled.map(async (feature) => {
+        if (feature !== 'review') return hasAccess(caller, organization, feature);
+        return repositoryId === undefined || (await getMode(projectId, repositoryId)) !== 'off';
+      }));
       return enabled.filter((_feature, index) => allowed[index]);
     },
     async getDefaults() {

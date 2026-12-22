@@ -1,12 +1,14 @@
 import type { Feature, Usage } from '@assist/shared';
 import type { z } from 'zod';
 import type { UseDailyLimit } from './dailyLimit';
-import type { AskModel, ModelReply, Prompt } from './foundry';
-import { describeError, failure, forMembers, parseJson, success, type Log, type VerifyCaller } from './http';
+import type { AskModel, Prompt } from './foundry';
+import { describeError, failure, forMembers, parseJson, success, type Caller, type Log, type VerifyCaller } from './http';
 import type { Authorize, Decision } from './policy';
 import { recordSafely } from './usage';
 
 const MODEL_TIMEOUT_MS = 120_000;
+/** Azure ends a request without an answer after 230 seconds. */
+const TOTAL_TIMEOUT_MS = 210_000;
 
 export interface ModelDependencies {
   readonly verifyCaller: VerifyCaller;
@@ -18,13 +20,17 @@ export interface ModelDependencies {
   readonly log: Log;
 }
 
+/** Asks the model one question and checks that the answer has the right form. */
+export type AskFor = <T>(prompt: Prompt, schema: z.ZodType<T>) => Promise<T>;
+export class UnusableAnswer extends Error {}
+
 interface Job {
   readonly feature: Feature;
   readonly projectId: string;
   readonly repositoryId?: string;
   readonly isFollowUp?: boolean;
-  readonly prompt: Prompt;
-  readonly resultSchema: z.ZodType;
+  /** Can ask the model several times. What it returns goes to the caller, together with the tokens used. */
+  readonly answer: (ask: AskFor, caller: Caller) => Promise<Readonly<Record<string, unknown>>>;
 }
 interface ModelEndpoint {
   readonly maxBodyLength: number;
@@ -44,7 +50,7 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     if (body.length > endpoint.maxBodyLength) return failure(413, endpoint.tooLong);
     const job = endpoint.prepare(parseJson(body));
     if (!job) return failure(400, endpoint.invalid);
-    const { feature, projectId, repositoryId, isFollowUp, prompt, resultSchema } = job;
+    const { feature, projectId, repositoryId, isFollowUp, answer } = job;
 
     let decision: Decision;
     try {
@@ -68,23 +74,30 @@ export function createModelHandler(endpoint: ModelEndpoint, dependencies: ModelD
     }
 
     const startedAt = Date.now();
-    const details = () => ({ userId, feature, deployment, durationMs: Date.now() - startedAt });
-    let reply: ModelReply;
+    const overall = AbortSignal.timeout(TOTAL_TIMEOUT_MS);
+    let usage: Usage | null = null;
+    const askModel = modelFor(deployment);
+    const ask: AskFor = async (prompt, schema) => {
+      const reply = await askModel(prompt, AbortSignal.any([overall, AbortSignal.timeout(MODEL_TIMEOUT_MS)]));
+      if (reply.usage) usage = { inputTokens: (usage?.inputTokens ?? 0) + reply.usage.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + reply.usage.outputTokens };
+      const result = schema.safeParse(parseJson(reply.text));
+      if (reply.truncated || !result.success) throw new UnusableAnswer(reply.truncated ? 'cut off' : 'wrong form');
+      return result.data;
+    };
+    const details = () => ({ userId, feature, deployment, durationMs: Date.now() - startedAt, ...usage });
     try {
-      reply = await modelFor(deployment)(prompt, AbortSignal.timeout(MODEL_TIMEOUT_MS));
+      const result = await answer(ask, caller);
+      log('info', 'Request completed', details());
+      return success({ ...result, usage });
     } catch (error) {
+      if (error instanceof UnusableAnswer) {
+        log('error', 'Model answer was unusable', { ...details(), problem: error.message });
+        return failure(502, 'The AI service gave an incomplete answer. Try again.');
+      }
       log('error', 'Model request failed', { ...details(), ...describeError(error) });
-      await recordSafely(() => recordUsage(feature, deployment, null), log);
       return failure(502, 'The AI service could not answer. Try again shortly.');
+    } finally {
+      await recordSafely(() => recordUsage(feature, deployment, usage), log);
     }
-
-    await recordSafely(() => recordUsage(feature, deployment, reply.usage), log);
-    const result = resultSchema.safeParse(parseJson(reply.text));
-    if (reply.truncated || !result.success) {
-      log('error', 'Model answer was unusable', { ...details(), truncated: reply.truncated, ...reply.usage });
-      return failure(502, 'The AI service gave an incomplete answer. Try again.');
-    }
-    log('info', 'Request completed', { ...details(), ...reply.usage });
-    return success({ result: result.data, usage: reply.usage });
   });
 }

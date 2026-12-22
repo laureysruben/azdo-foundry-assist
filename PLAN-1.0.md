@@ -193,6 +193,11 @@ merging the pull request and, if needed, granting the one permission.
 
 ## 0.8 Work item help that knows the product
 
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- One profile per project. Extra pages per area path wait until one page turns out to be too little.
+- *Draft it for me* shows the text, and a person saves it in the wiki or a repository.
+- The blind comparison on ten real work items still has to be done.
+
 **Layer 1: product profile.** One short Markdown page per project, optionally with extra pages per area path:
 what the product does, who uses it, terms, main parts, rules that always apply, definition of ready, and one
 or two examples of good work items. It lives in a repository or wiki the team chooses, so changes have a

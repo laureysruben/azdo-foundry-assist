@@ -6,7 +6,7 @@ const REFRESH_MS = 10_000;
 
 interface TabOptions {
   readonly pipeline: ReviewPipeline;
-  readonly getFeatures: (projectId: string) => Promise<readonly Feature[]>;
+  readonly getFeatures: (projectId: string, repositoryId: string) => Promise<readonly Feature[]>;
 }
 
 /** Starts a review and follows it. The comments themselves appear in the pull request. */
@@ -45,7 +45,8 @@ export async function showReviewTab(root: HTMLElement, { pipeline, getFeatures }
   });
 
   try {
-    if (!(await getFeatures(await pipeline.getProjectId())).includes('review')) status.textContent = 'Reviews are turned off for this project.';
+    const { projectId, repositoryId } = await pipeline.getIds();
+    if (!(await getFeatures(projectId, repositoryId)).includes('review')) status.textContent = 'Reviews are turned off for this project or repository.';
     else if (!(await pipeline.isSetUp())) status.textContent = 'Reviews are not set up for this repository. A project administrator can do that under Project settings > Foundry Assist.';
     else await refresh();
   } catch (error) {

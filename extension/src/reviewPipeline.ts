@@ -4,7 +4,7 @@ import { rootOf, type CallAzdo } from './azdoApi';
 import { isReviewPipeline } from './reviewFile';
 
 const listOf = <T extends z.ZodType>(item: T) => z.object({ value: z.array(item) });
-const definitionsSchema = listOf(z.object({ id: z.number(), process: z.object({ yamlFilename: z.string().optional() }).optional() }));
+const definitionsSchema = listOf(z.object({ id: z.number(), name: z.string().default(''), path: z.string().optional(), process: z.object({ yamlFilename: z.string().optional() }).optional() }));
 const buildSchema = z.object({ id: z.number(), status: z.string().nullish(), result: z.string().nullish() });
 const repositorySchema = z.object({ id: z.guid(), name: z.string(), project: z.object({ id: z.guid(), name: z.string() }) });
 const threadsSchema = listOf(
@@ -28,10 +28,22 @@ export interface ReviewRun {
 }
 export type ReviewPipeline = ReturnType<typeof createReviewPipeline>;
 
-export async function findPipelines(call: CallAzdo, projectId: string, repositoryId: string): Promise<readonly number[]> {
+/** The folder of the pipelines that the setup makes. A team can also make one by hand. */
+export const PIPELINE_FOLDER = '\\Foundry Assist';
+export interface FoundPipeline {
+  readonly id: number;
+  readonly name: string;
+  readonly isOwn: boolean;
+}
+
+/** The review pipelines of a repository, the ones from the setup first. */
+export async function findPipelines(call: CallAzdo, projectId: string, repositoryId: string): Promise<readonly FoundPipeline[]> {
   const query = { repositoryId, repositoryType: 'TfsGit', includeAllProperties: 'true' };
   const { value } = await call(`${projectId}/_apis/build/definitions`, definitionsSchema, { query });
-  return value.filter(({ process }) => isReviewPipeline(process?.yamlFilename)).map(({ id }) => id);
+  return value
+    .filter(({ process }) => isReviewPipeline(process?.yamlFilename))
+    .map(({ id, name, path }) => ({ id, name, isOwn: path?.toLowerCase() === PIPELINE_FOLDER.toLowerCase() }))
+    .sort((a, b) => Number(b.isOwn) - Number(a.isOwn) || a.id - b.id);
 }
 
 /** Starts reviews of one pull request and shows how they went. */
@@ -44,8 +56,8 @@ export function createReviewPipeline(call: CallAzdo, organization: string, { pul
   });
   const loadPipeline = async () => {
     const found = await call(`${encodeURIComponent(project)}/_apis/git/repositories/${encodeURIComponent(repository)}`, repositorySchema);
-    const [pipelineId] = await findPipelines(call, found.project.id, found.id);
-    return { repository: found, pipelineId };
+    const [pipeline] = await findPipelines(call, found.project.id, found.id);
+    return { repository: found, pipelineId: pipeline?.id };
   };
   let loaded: ReturnType<typeof loadPipeline> | null = null;
   const getPipeline = () => (loaded ??= loadPipeline().catch((error: unknown) => {
@@ -54,7 +66,10 @@ export function createReviewPipeline(call: CallAzdo, organization: string, { pul
   }));
 
   return {
-    getProjectId: async (): Promise<string> => (await getPipeline()).repository.project.id,
+    getIds: async () => {
+      const { repository: { id: repositoryId, project: { id: projectId } } } = await getPipeline();
+      return { projectId, repositoryId };
+    },
     isSetUp: async (): Promise<boolean> => (await getPipeline()).pipelineId !== undefined,
     /** The pipeline runs on the merged code, which Azure DevOps keeps in its own branch for each pull request. */
     async start(): Promise<ReviewRun> {

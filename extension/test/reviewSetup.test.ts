@@ -10,6 +10,7 @@ const PROJECT = '11111111-1111-4111-8111-111111111111';
 const WEB = '22222222-2222-4222-8222-222222222222';
 const API = '33333333-3333-4333-8333-333333333333';
 const file = createReviewFile(null);
+const MAIN = [{ repositoryId: WEB, refName: 'refs/heads/main' }];
 
 /** A small Azure DevOps that remembers what the setup does. */
 function fakeAzureDevOps(start: { files?: Record<string, string>; staleBranch?: boolean } = {}) {
@@ -25,7 +26,7 @@ function fakeAzureDevOps(start: { files?: Record<string, string>; staleBranch?: 
     if (path.endsWith('/git/pullrequests')) return json({ value: world.pullRequests });
     if (path.endsWith('/build/definitions')) return json({ value: world.pipelines.filter((p) => p.repository === query.get('repositoryId')) });
     if (method === 'DELETE' && path.includes('/build/definitions/')) { world.pipelines = world.pipelines.filter(({ id }) => !path.endsWith(`/${id}`)); return new Response(null, { status: 204 }); }
-    if (path.endsWith('/pipelines')) { world.pipelines.push({ id: 70 + world.pipelines.length, repository: body.configuration.repository.id, process: { yamlFilename: body.configuration.path }, name: body.name }); return json({ id: world.pipelines.at(-1).id }); }
+    if (path.endsWith('/pipelines')) { world.pipelines.push({ id: 70 + world.pipelines.length, repository: body.configuration.repository.id, process: { yamlFilename: body.configuration.path }, name: body.name, path: body.folder }); return json({ id: world.pipelines.at(-1).id }); }
     if (method === 'GET' && path.endsWith('/policy/configurations')) return json({ value: world.policies });
     if (method === 'POST') { world.policies.push({ ...body, id: 500 }); return json({ id: 500 }); }
     world.policies = world.policies.filter(({ id }) => !path.endsWith(`/${id}`));
@@ -89,34 +90,70 @@ describe('the review setup page', () => {
   test('changes the policy with the mode, and keeps other changes to it', async () => {
     const { world, setup } = fakeAzureDevOps({ files: { [WEB]: file } });
     world.pipelines = [{ id: 70, repository: WEB, process: { yamlFilename: 'Foundry-Review.yml' } }, { id: 71, repository: WEB, process: { yamlFilename: 'build.yml' } }];
-    world.policies = [{ id: 1, isEnabled: true, isBlocking: false, settings: { buildDefinitionId: 70, manualQueueOnly: false, filenamePatterns: ['/src/*'] } }, { id: 2, isEnabled: true, settings: { buildDefinitionId: 71 } }];
+    world.policies = [{ id: 1, isEnabled: true, isBlocking: false, settings: { buildDefinitionId: 70, manualQueueOnly: false, filenamePatterns: ['/src/*'], scope: MAIN } }, { id: 2, isEnabled: true, settings: { buildDefinitionId: 71 } }];
     const client = await open(setup, { repositories: { [API]: { mode: 'every' } } });
     expect(row('web shop').textContent).toContain('Working');
     select('web shop', 'request');
     click('Save and set up selected');
-    await vi.waitFor(() => expect(message()).toBe('web shop: ready.'));
+    await vi.waitFor(() => expect(message()).toBe('web shop: Working'));
     expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request' }, [API]: { mode: 'every' } });
     expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isBlocking: false, settings: { manualQueueOnly: true, filenamePatterns: ['/src/*'] } });
     select('web shop', 'off');
     click('Save and set up selected');
-    await vi.waitFor(() => expect(message()).toBe('web shop: turned off.'));
-    expect(world.policies.map(({ id }) => id)).toEqual([2]);
+    await vi.waitFor(() => expect(message()).toBe('web shop: Off'));
+    expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isEnabled: false, settings: { filenamePatterns: ['/src/*'] } });
+    expect(world.policies.find(({ id }) => id === 2)).toMatchObject({ isEnabled: true });
+    select('web shop', 'every');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toBe('web shop: ready.'));
+    expect(world.policies.find(({ id }) => id === 1)).toMatchObject({ isEnabled: true, settings: { manualQueueOnly: false } });
     expect(world.pipelines).toHaveLength(2);
   });
 
-  test('deletes only its own pipeline, and only after confirming', async () => {
-    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: file } });
-    world.pipelines = [{ id: 70, repository: WEB, process: { yamlFilename: '/foundry-review.yml' } }, { id: 71, repository: WEB }];
+  test('deletes only what it made, and only after confirming', async () => {
+    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: file, [API]: file } });
+    const pipeline = { process: { yamlFilename: '/foundry-review.yml' }, path: '\\Foundry Assist' };
+    world.pipelines = [{ ...pipeline, id: 70, name: 'AI review - web shop', repository: WEB }, { ...pipeline, id: 72, name: 'By hand', path: '\\', repository: WEB }, { ...pipeline, id: 73, name: 'AI review - api', repository: API }];
+    world.policies = [{ id: 1, isEnabled: true, settings: { buildDefinitionId: 70, scope: MAIN } }, { id: 2, isEnabled: true, settings: { buildDefinitionId: 72 } }];
     await open(setup);
     click('Remove from selected');
     expect(message()).toContain('Select');
     select('web shop');
     click('Remove from selected');
-    expect(message()).toContain('cannot be undone');
-    expect(world.pipelines).toHaveLength(2);
+    expect(message()).toContain('policies: AI review - web shop. It cannot be undone');
+    expect(root.querySelector('fieldset')!.disabled).toBe(true);
+    select('api', 'every'); // must not add this repository any more
     click('Delete policies and pipelines');
     await vi.waitFor(() => expect(message()).toContain('removed'));
-    expect(world.pipelines.map(({ id }) => id)).toEqual([71]);
+    expect(world.pipelines.map(({ id }) => id)).toEqual([72, 73]);
+    expect(world.policies.map(({ id }) => id)).toEqual([2]);
+  });
+
+  test('changes when reviews start, even when the file still needs a pull request', async () => {
+    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: 'trigger: none' } });
+    world.pipelines = [{ id: 70, repository: WEB, process: { yamlFilename: 'foundry-review.yml' } }];
+    world.policies = [{ id: 1, isEnabled: true, settings: { buildDefinitionId: 70, scope: MAIN } }, { id: 2, isEnabled: true, settings: { buildDefinitionId: 70, manualQueueOnly: true, scope: [{ repositoryId: WEB, refName: 'refs/heads/release' }] } }];
+    const client = await open(setup);
+    expect(row('web shop').textContent).toContain('at another moment');
+    select('api', 'every');
+    row('api').querySelector('input')!.checked = false;
+    select('web shop', 'request');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(message()).toContain('merge this pull request'));
+    expect(world.policies.map(({ settings }) => settings.manualQueueOnly)).toEqual([true, true]);
+    expect(client.saveReviewSettings.mock.calls[0]![1].repositories).toEqual({ [WEB]: { mode: 'request' } });
+  });
+
+  test('is not working without a policy on the default branch', async () => {
+    const { world, setup } = fakeAzureDevOps({ files: { [WEB]: file } });
+    world.pipelines = [{ id: 70, repository: WEB, process: { yamlFilename: 'foundry-review.yml' } }];
+    world.policies = [{ id: 2, isEnabled: true, settings: { buildDefinitionId: 70, scope: [{ repositoryId: WEB, refName: 'refs/heads/release' }] } }];
+    await open(setup);
+    expect(row('web shop').textContent).toContain('not finished');
+    select('web shop');
+    click('Save and set up selected');
+    await vi.waitFor(() => expect(row('web shop').textContent).toContain('Working'));
+    expect(world.policies).toHaveLength(2);
   });
 
   test('offers a new file when the agent pool changes', async () => {

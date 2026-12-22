@@ -28,7 +28,7 @@ startPage(async (root) => {
     },
     readItem: async () => readWorkItem(await getForm()),
     ask: async (feature, item, signal) =>
-      requestAssist({ backendUrl: BACKEND_URL, token: await SDK.getAccessToken(), feature, projectId: await getProjectId(item.project), workItem: item.text, signal }),
+      requestAssist({ backendUrl: BACKEND_URL, token: await SDK.getAccessToken(), feature, projectId: await getProjectId(item.project), workItem: item.text, workItemId: item.id, signal }),
     actions: {
       ...azdo,
       track: (feedback) => {

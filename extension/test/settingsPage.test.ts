@@ -13,7 +13,7 @@ const usage = { days: 30, outcomes: [{ feature: 'improve', shown: 9, accepted: 4
 const status = (ok: boolean) => ({ organization: 'our-org', models: [{ deployment: 'm', features: ['summary'], ok }] });
 const client = (overrides: Partial<AdminClient> = {}): AdminClient => ({
   getStatus: async () => status(true), getUsage: async () => usage,
-  getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), getReviewSettings: vi.fn(), saveReviewSettings: vi.fn(), ...overrides,
+  getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), getReviewSettings: vi.fn(), saveReviewSettings: vi.fn(), draftProfile: vi.fn(), ...overrides,
 });
 const directory = { getProjects: async () => [], findPeople: async () => [] };
 const clickTest = () => root.querySelector('button')!.click();
@@ -72,7 +72,7 @@ test('the client sends the token and checks replies', async () => {
   await expect(make(reply({}, { status: 429 })).getStatus()).rejects.toThrow(/limit/);
   await expect(make(reply({ wrong: true })).getStatus()).rejects.toThrow(/up to date/);
   const settings = reply({ settings: {}, version: 'v2', history: [], available: ['summary'] });
-  const next = { enabled: false, disabledFeatures: [] };
+  const next = { enabled: false, disabledFeatures: [], profile: null, lookups: [] };
   expect((await make(settings).saveProjectSettings('p1', next, 'v1')).version).toBe('v2');
   expect(String(settings.mock.calls[0]![0])).toBe('https://api.test/api/settings?project=p1');
   expect(settings.mock.calls[0]![1]?.method).toBe('PUT');

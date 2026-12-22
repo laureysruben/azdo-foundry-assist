@@ -1,6 +1,6 @@
 import { MAX_DIFF_LENGTH, MAX_REVIEW_FILES } from '@assist/shared';
 import { createDiff, type FileDiff } from './diff';
-import type { IsExcluded } from './exclusions';
+import type { IsExcluded } from '@assist/shared/files';
 import type { Change, PullRequestClient } from './pullRequest';
 
 const PARALLEL_FILES = 5;
