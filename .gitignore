@@ -7,3 +7,6 @@ coverage/
 .env.*
 !.env.example
 local.settings.json
+/.vs/azdo-foundry-assist/FileContentIndex
+/.vs/slnx.sqlite
+/.vs/azdo-foundry-assist/v18
