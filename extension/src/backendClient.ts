@@ -10,9 +10,10 @@ interface SummaryRequestOptions {
 
 const TRY_AGAIN = 'The assistant is not available right now. Try again shortly.';
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
-  400: 'This work item has no title, or its description is too long.',
+  400: 'This work item has no title, or its text is too long.',
   401: 'Your sign-in was not accepted. Refresh the page and try again.',
   413: 'This work item is too long to summarize.',
+  429: 'You reached the daily limit for AI summaries. It resets at midnight UTC.',
 };
 
 export async function* requestSummary(options: SummaryRequestOptions): AsyncGenerator<StreamEvent> {

@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "name": "Foundry Assist (preview)",
   "description": "Summarizes work items with your own Microsoft Foundry model.",
   "public": false,

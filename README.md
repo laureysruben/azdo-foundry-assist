@@ -155,14 +155,24 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 2. In Azure DevOps, install it from Organization settings > Extensions > Shared.
 3. Open a work item and select **Summarize** in the "AI summary" group.
 
+### Update to a newer version
+
+Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
+window, and repeat steps 4, 5 and 6. Update the backend before the extension.
+
 ## Security notes
 
 - The backend asks Azure DevOps who owns each token. A 200 answer is not enough: organizations
   with public projects answer invalid tokens with 200 and an anonymous identity.
-- Every user of the configured organization can use the backend. Per-user limits come in phase 1.
+- Every user of the configured organization can use the backend, up to a daily limit per person.
+  The limit is 50 and resets at midnight UTC. Failed summaries count too. Change it with
+  `dailySummaryLimit` when you create the backend, or with the `DAILY_SUMMARY_LIMIT` app setting.
+- The storage account holds one row per person per day: their Azure DevOps user ID and a count.
+  If the count cannot be checked, requests are refused.
 - Work item text and model output are never logged, and Foundry is told not to store responses.
 
 ## Known limits
 
-- Only the title and description are read. Bugs in some processes keep their text in
-  "Repro Steps", which is not included yet.
+- Only the title, description and repro steps are read. Comments and other fields are not.
+- The answer may appear all at once, because something between the backend and the browser can
+  hold it back until it is complete.

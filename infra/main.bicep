@@ -16,6 +16,10 @@ param foundryResourceGroup string = resourceGroup().name
 @description('Name of the model deployment to use.')
 param foundryDeployment string
 
+@description('Summaries each person can make per day (UTC).')
+@minValue(1)
+param dailySummaryLimit int = 50
+
 param location string = resourceGroup().location
 
 @description('Creates Application Insights. Keep this off on a Visual Studio credit subscription: the credit excludes it, and using an excluded service can suspend the subscription.')
@@ -169,6 +173,7 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
       AZDO_ORGANIZATION: azdoOrganization
       FOUNDRY_ENDPOINT: 'https://${foundryAccountName}.openai.azure.com/openai/v1/'
       FOUNDRY_DEPLOYMENT: foundryDeployment
+      DAILY_SUMMARY_LIMIT: string(dailySummaryLimit)
     }, enableMonitoring ? {
       APPLICATIONINSIGHTS_CONNECTION_STRING: insights!.properties.ConnectionString
       APPLICATIONINSIGHTS_AUTHENTICATION_STRING: 'ClientId=${identity.properties.clientId};Authorization=AAD'

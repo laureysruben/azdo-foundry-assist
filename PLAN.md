@@ -72,11 +72,12 @@ The full chain works: the panel in a work item shows a summary from our own Foun
    with public projects answers 200 with an anonymous identity, so the backend checks the identity
    and not only the status. Still to test live: a real user from another organization.
 2. **CORS: works** with `https://<publisher>.gallerycdn.vsassets.io` as the only allowed origin.
-3. **Streaming: not confirmed.** The answer appears all at once. With 44 tokens that may just be
-   too short to notice, or something between Foundry and the browser holds the text back. Measure
-   before building features with longer answers.
+3. **Streaming: held back.** Three requests finished in the same instant as their first data
+   arrived. Our own code passes text on immediately, so Azure Functions or the network in between
+   collects it. Accepted for now: show a clear progress message for longer answers.
 4. **Managed identity: works** with `gpt-4.1-mini`, without an API key.
-5. **Usage:** a short work item took 151 input and 44 output tokens. It took about 3 seconds.
+5. **Usage:** a short work item took 151 input and 44 output tokens. A 2,700 character
+   description took about 1 second, or 2.5 seconds for the first request of a series.
 
 Also learned:
 - On networks that inspect TLS traffic, the Azure CLI may fail to download Bicep. Installing Bicep
@@ -95,7 +96,7 @@ If question 1 fails, use `getAppToken()` for the team version and revisit before
 
 ## Phase 1: team setup
 - Settings page: backend URL, model per feature, "Test connection"
-- Limits per user; token use and estimated cost per feature
+- Daily limit per user (done in 0.0.2); token use and estimated cost per feature
 - Logs contain metadata only, never work item text or code
 
 ## Phase 2: backlog

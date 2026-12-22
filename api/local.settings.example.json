@@ -2,7 +2,8 @@
   "IsEncrypted": false,
   "Values": {
     "FUNCTIONS_WORKER_RUNTIME": "node",
-    "AzureWebJobsStorage": "",
+    "AzureWebJobsStorage__accountName": "yourstorageaccount",
+    "DAILY_SUMMARY_LIMIT": "50",
     "AZDO_ORGANIZATION": "your-organization",
     "FOUNDRY_ENDPOINT": "https://your-resource.openai.azure.com/openai/v1/",
     "FOUNDRY_DEPLOYMENT": "your-deployment"

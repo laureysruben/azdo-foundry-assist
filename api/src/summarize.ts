@@ -1,5 +1,6 @@
 import type { HttpResponseInit } from '@azure/functions';
 import { summarizeRequestSchema, type StreamEvent, type SummarizeRequest } from '@assist/shared';
+import type { UseDailyLimit } from './dailyLimit';
 import type { StreamText } from './foundry';
 import type { CallerResult } from './identity';
 import { buildSummaryPrompt } from './prompt';
@@ -16,11 +17,12 @@ interface IncomingRequest {
 
 interface Dependencies {
   readonly verifyCaller: (token: string) => Promise<CallerResult>;
+  readonly useDailyLimit: UseDailyLimit;
   readonly streamText: StreamText;
   readonly log: Log;
 }
 
-export function createSummarizeHandler({ verifyCaller, streamText, log }: Dependencies) {
+export function createSummarizeHandler({ verifyCaller, useDailyLimit, streamText, log }: Dependencies) {
   return async function handleSummarize(request: IncomingRequest): Promise<HttpResponseInit> {
     const token = /^Bearer (.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
     if (!token) return failure(401, 'Sign-in is required.');
@@ -38,10 +40,18 @@ export function createSummarizeHandler({ verifyCaller, streamText, log }: Depend
     const workItem = parseWorkItem(body);
     if (!workItem) return failure(400, 'The work item needs a title and must be within the length limit.');
 
+    const { userId } = caller;
+    try {
+      if (!(await useDailyLimit(userId))) return failure(429, 'You reached the daily limit for summaries.');
+    } catch (error) {
+      log('error', 'Daily limit check failed', { userId, ...describeError(error) });
+      return failure(503, 'The daily limit could not be checked. Try again shortly.');
+    }
+
     return {
       status: 200,
       headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' },
-      body: toNdjsonStream((signal) => summarize(workItem, caller.userId, signal, { streamText, log })),
+      body: toNdjsonStream((signal) => summarize(workItem, userId, signal, { streamText, log })),
     };
   };
 }
@@ -83,8 +93,8 @@ async function* summarize(
 /** Leaves out the message, because provider errors can quote the input. */
 function describeError(error: unknown): Record<string, unknown> {
   if (!(error instanceof Error)) return { error: 'unknown' };
-  const { status, code, requestID } = error as Error & { status?: number; code?: string; requestID?: string };
-  return { error: error.constructor.name, status, code, requestId: requestID };
+  const { status, statusCode, code, requestID } = error as Error & { status?: number; statusCode?: number; code?: string; requestID?: string };
+  return { error: error.constructor.name, status: status ?? statusCode, code, requestId: requestID };
 }
 
 function toNdjsonStream(start: (signal: AbortSignal) => AsyncGenerator<StreamEvent>): ReadableStream<Uint8Array> {

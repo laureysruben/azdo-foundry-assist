@@ -10,7 +10,7 @@ const servers: Server[] = [];
 afterEach(() => { servers.splice(0).forEach((s) => { s.closeAllConnections(); s.close(); }); });
 
 type Reply = { status?: number; json?: unknown; events?: unknown[] };
-async function setup(replies: Record<string, Reply>, caller: Awaited<ReturnType<Parameters<typeof createSummarizeHandler>[0]['verifyCaller']>> = { ok: true, userId: 'user-1' }) {
+async function setup(replies: Record<string, Reply>, caller: Awaited<ReturnType<Parameters<typeof createSummarizeHandler>[0]['verifyCaller']>> = { ok: true, userId: 'user-1' }, useDailyLimit: (userId: string) => Promise<boolean> = async () => true) {
   const calls: { path: string; body: any }[] = [];
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -32,7 +32,7 @@ async function setup(replies: Record<string, Reply>, caller: Awaited<ReturnType<
   const client = new OpenAI({ baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1/`, apiKey: 'test', maxRetries: 0 });
   const verifyCaller = vi.fn(async (_token: string) => caller);
   const log = vi.fn();
-  const handler = createSummarizeHandler({ verifyCaller, streamText: createTextStreamer({ client, deployment: 'my-model' }), log });
+  const handler = createSummarizeHandler({ verifyCaller, useDailyLimit, streamText: createTextStreamer({ client, deployment: 'my-model' }), log });
   const send = async (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) => {
     const init = await handler(new Request('http://localhost/api/summarize', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }));
     const text = await new Response(init.body as BodyInit).text();
@@ -122,6 +122,28 @@ describe('POST /api/summarize', () => {
     const { send, calls } = await setup({ '/responses': responsesOk }, caller);
     expect((await send(workItem, headers as Record<string, string>)).status).toBe(status);
     expect(calls).toHaveLength(0);
+  });
+
+  test('refuses someone who reached the daily limit, without calling the model', async () => {
+    const useDailyLimit = vi.fn(async () => false);
+    const { send, calls } = await setup({ '/responses': responsesOk }, undefined, useDailyLimit);
+    expect((await send(workItem)).status).toBe(429);
+    expect(useDailyLimit).toHaveBeenCalledWith('user-1');
+    expect(calls).toHaveLength(0);
+  });
+
+  test('refuses requests while the limit cannot be checked', async () => {
+    const { send, calls, log } = await setup({ '/responses': responsesOk }, undefined, async () => { throw new Error('storage down'); });
+    expect((await send(workItem)).status).toBe(503);
+    expect(calls).toHaveLength(0);
+    expect(log).toHaveBeenCalledWith('error', expect.any(String), expect.objectContaining({ userId: 'user-1' }));
+  });
+
+  test('does not count invalid requests', async () => {
+    const useDailyLimit = vi.fn(async () => true);
+    const { send } = await setup({}, undefined, useDailyLimit);
+    await send('{');
+    expect(useDailyLimit).not.toHaveBeenCalled();
   });
 
   test.each([

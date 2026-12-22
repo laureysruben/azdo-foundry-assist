@@ -22,7 +22,7 @@ test('reads events even when lines and characters are split across chunks', asyn
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/summarize');
 });
 
-test.each([[401, /sign/i], [413, /too long/i], [400, /too long|title/i], [503, /try again/i], [500, /try again/i]])(
+test.each([[401, /sign/i], [413, /too long/i], [429, /limit/i], [400, /too long|title/i], [503, /try again/i], [500, /try again/i]])(
   'explains status %i', async (status, message) => {
     await expect(collect(async () => new Response('', { status }))).rejects.toThrow(message);
   });
