@@ -12,40 +12,148 @@ Phase 0 adds one button to the work item form that streams a summary. See [PLAN.
 
 ## Develop
 
-    npm install
-    npm test            # or: npm run coverage
-    npm run typecheck
+The same in every shell. In PowerShell, use `npm.cmd` if scripts are blocked.
+
+```
+npm ci
+npm test
+npm run typecheck
+```
+
+`npm run coverage` adds a coverage report.
 
 ## Deploy
 
-You need the Azure CLI, Azure Functions Core Tools, a Foundry resource with a deployed
-model, a Marketplace publisher, and an Azure role that may assign roles.
+You need Node.js 22.12 or newer, the Azure CLI, Azure Functions Core Tools 4, a Foundry
+resource with a deployed model, a Marketplace publisher, and an Azure role that may assign roles.
 
-1. Create the backend. The output shows `functionAppName` and `backendUrl`.
+Run everything from the project folder, in one terminal window, so the values from step 1 stay
+available. The PowerShell commands work in Windows PowerShell 5.1 and PowerShell 7.
 
-       az deployment group create -g <resource-group> -f infra/main.bicep \
-         -p azdoOrganization=<organization> extensionPublisher=<publisher> \
-            foundryAccountName=<foundry-resource> foundryResourceGroup=<its-group> \
-            foundryDeployment=<deployment>
+### 1. Sign in and fill in your values
 
-   Application Insights is off by default. Add `enableMonitoring=true` for a team pilot, but not
-   on a Visual Studio credit subscription: the credit excludes it, and using an excluded
-   service can suspend the subscription.
+Check that `az account show` lists the subscription you want to use.
 
-2. Deploy the code.
+macOS or Linux:
 
-       npm run build -w api
-       cd api/dist && func azure functionapp publish <functionAppName> --javascript
+```bash
+az login
+az account show --output table
 
-3. Package the extension, then upload the `.vsix` at https://marketplace.visualstudio.com/manage
-   and share it with your organization. Keep it private.
+RESOURCE_GROUP="<resource-group>"
+ORGANIZATION="<azure-devops-organization>"
+PUBLISHER="<marketplace-publisher>"
+FOUNDRY="<foundry-resource>"
+FOUNDRY_GROUP="<foundry-resource-group>"
+DEPLOYMENT="<model-deployment>"
+```
 
-       BACKEND_URL=<backendUrl> npm run build -w extension
-       npm run package -w extension -- --publisher <publisher>
+PowerShell:
 
-4. Install it from Organization settings > Extensions > Shared, then open a work item.
+```powershell
+az login
+az account show --output table
 
-Raise `version` in `extension/vss-extension.json` for every upload.
+$ResourceGroup = "<resource-group>"
+$Organization = "<azure-devops-organization>"
+$Publisher = "<marketplace-publisher>"
+$Foundry = "<foundry-resource>"
+$FoundryGroup = "<foundry-resource-group>"
+$Deployment = "<model-deployment>"
+```
+
+### 2. Preview the backend
+
+This compiles the template and lists what it would create, without creating anything.
+
+macOS or Linux:
+
+```bash
+az deployment group what-if -g "$RESOURCE_GROUP" -f infra/main.bicep \
+  -p azdoOrganization="$ORGANIZATION" extensionPublisher="$PUBLISHER" \
+     foundryAccountName="$FOUNDRY" foundryResourceGroup="$FOUNDRY_GROUP" \
+     foundryDeployment="$DEPLOYMENT"
+```
+
+PowerShell:
+
+```powershell
+az deployment group what-if -g "$ResourceGroup" -f infra/main.bicep `
+  -p "azdoOrganization=$Organization" "extensionPublisher=$Publisher" `
+     "foundryAccountName=$Foundry" "foundryResourceGroup=$FoundryGroup" `
+     "foundryDeployment=$Deployment"
+```
+
+Application Insights is off by default. Add `enableMonitoring=true` for a team pilot, but not
+on a Visual Studio credit subscription: the credit excludes it, and using an excluded
+service can suspend the subscription.
+
+### 3. Create the backend
+
+Run the command from step 2 again with `create` instead of `what-if`. The `outputs` section
+shows `functionAppName` and `backendUrl`. Save both:
+
+macOS or Linux:
+
+```bash
+FUNCTION_APP="<functionAppName>"
+export BACKEND_URL="<backendUrl>"
+```
+
+PowerShell:
+
+```powershell
+$FunctionApp = "<functionAppName>"
+$env:BACKEND_URL = "<backendUrl>"
+```
+
+### 4. Deploy the code
+
+macOS or Linux:
+
+```bash
+npm ci
+npm run build -w api
+cd api/dist
+func azure functionapp publish "$FUNCTION_APP" --javascript
+cd ../..
+```
+
+PowerShell:
+
+```powershell
+npm.cmd ci
+npm.cmd run build -w api
+cd api/dist
+func azure functionapp publish "$FunctionApp" --javascript
+cd ../..
+```
+
+### 5. Package the extension
+
+macOS or Linux:
+
+```bash
+npm run build -w extension
+npm run package -w extension -- --publisher "$PUBLISHER"
+```
+
+PowerShell (use `npm.cmd`, because PowerShell can drop the `--` when it runs plain `npm`):
+
+```powershell
+npm.cmd run build -w extension
+npm.cmd run package -w extension -- --publisher "$Publisher"
+```
+
+The `.vsix` file is in `extension/dist-package`. Raise `version` in
+`extension/vss-extension.json` for every upload after the first.
+
+### 6. Install it
+
+1. Upload the `.vsix` at https://marketplace.visualstudio.com/manage and share it with your
+   organization. Keep it private.
+2. In Azure DevOps, install it from Organization settings > Extensions > Shared.
+3. Open a work item and select **Summarize** in the "AI summary" group.
 
 ## Security notes
 
