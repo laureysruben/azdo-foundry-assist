@@ -27,7 +27,7 @@ const list = z.array(z.string());
 /** What the model must return per feature. No length limits: strict model output does not support them. */
 export const RESULT_SCHEMAS = {
   summary: z.object({ summary: z.string(), decisions: list, openQuestions: list, actionItems: list }),
-  improve: z.object({ changes: z.array(z.object({ field: z.enum(TEXT_FIELDS), text: z.string(), reason: z.string() })) }),
+  improve: z.object({ changes: z.array(z.object({ field: z.enum(TEXT_FIELDS), text: z.string(), reason: z.string(), /** Where new facts come from. Empty without new facts. */ source: z.string() })) }),
   criteria: z.object({ criteria: list }),
   children: z.object({ items: z.array(z.object({ title: z.string(), description: z.string(), acceptanceCriteria: list })) }),
   tests: z.object({
@@ -40,9 +40,33 @@ export type WorkItemFeature = keyof typeof RESULT_SCHEMAS;
 export const WORK_ITEM_FEATURES = Object.keys(RESULT_SCHEMAS) as [WorkItemFeature, ...WorkItemFeature[]];
 export type AssistResult<F extends WorkItemFeature> = z.infer<(typeof RESULT_SCHEMAS)[F]>;
 
-export const assistRequestSchema = z.object({ feature: z.enum(WORK_ITEM_FEATURES), workItem: workItemSchema });
+/** The ID is 0 for a work item that was never saved. */
+export const assistRequestSchema = z.object({ feature: z.enum(WORK_ITEM_FEATURES), workItem: workItemSchema, workItemId: z.number().int().min(0).default(0) });
+
+/** What the model can search in for more background. */
+export const LOOKUP_TOOLS = ['workItems', 'wiki', 'code'] as const;
+export type LookupTool = (typeof LOOKUP_TOOLS)[number];
+export interface ProductLookup {
+  readonly tool: LookupTool;
+  readonly query: string;
+}
+
+/** What the model answers: the result, the background it used, and what it still wants to look up. */
+export function answerSchemaFor(feature: WorkItemFeature, lookups: readonly LookupTool[] = []) {
+  const answer = z.object({ ...RESULT_SCHEMAS[feature].shape, usedSources: list });
+  const [first, ...others] = lookups;
+  const schema = first ? answer.extend({ requests: z.array(z.object({ tool: z.enum([first, ...others]), query: z.string() })) }) : answer;
+  return schema as unknown as z.ZodType<{ readonly usedSources: string[]; readonly requests?: ProductLookup[] }>;
+}
+
+/** A place in Azure DevOps that the answer is based on. */
+export const sourceSchema = z.object({ label: z.string(), title: z.string(), url: z.url({ protocol: /^https$/ }) });
+export type Source = z.infer<typeof sourceSchema>;
 
 export interface AssistReply<F extends WorkItemFeature> {
   readonly result: AssistResult<F>;
   readonly usage: Usage | null;
+  readonly sources: readonly Source[];
+  /** Searches that did not work, so that a missing source is explained. */
+  readonly problems: readonly string[];
 }

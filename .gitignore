@@ -8,6 +8,7 @@ coverage/
 !.env.example
 local.settings.json
 extension/FoundryReview/
+extension/vss-extension.publisher.json
 eval/dist/
 # Real work items and code. This repository is public, so they stay on your computer.
 eval/cases/

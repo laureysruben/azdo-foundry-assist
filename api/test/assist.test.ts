@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import OpenAI from 'openai';
-import { WORK_ITEM_FEATURES } from '@assist/shared';
+import { projectSettingsSchema, WORK_ITEM_FEATURES } from '@assist/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createAssistHandler } from '../src/assist';
 import { createModel } from '../src/foundry';
@@ -13,7 +13,7 @@ const servers: Server[] = [];
 afterEach(() => { servers.splice(0).forEach((s) => { s.closeAllConnections(); s.close(); }); });
 
 type Reply = { status?: number; json: unknown };
-type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage'>>;
+type Options = Partial<Pick<Parameters<typeof createAssistHandler>[0], 'verifyCaller' | 'authorize' | 'useDailyLimit' | 'recordUsage' | 'releaseTokens' | 'readAs' | 'reserveTokens'>>;
 async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const calls: { path: string; body: any }[] = [];
   const server = createServer((req, res) => {
@@ -30,8 +30,10 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   const client = new OpenAI({ baseURL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/openai/v1/`, apiKey: 'test', maxRetries: 0 });
   const log = vi.fn();
   const recordUsage = vi.fn(options.recordUsage ?? (async () => undefined));
+  const readAs = options.readAs ?? (() => async () => { throw new Error('no context'); });
   const handler = createAssistHandler({
-    verifyCaller: async () => ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 7 }), useDailyLimit: async () => true,
+    readAs, reserveTokens: async () => true, releaseTokens: async () => undefined, organization: 'our-org', getProjectSettings: async () => projectSettingsSchema.parse({ lookups: [] }),
+    verifyCaller: async () => ({ ok: true, userId: 'user-1', name: 'Ann', descriptor: 'd;u' }), authorize: async () => ({ ok: true, deployment: 'my-model', dailyLimit: 7, monthlyTokens: 1_000 }), useDailyLimit: async () => true,
     ...options, recordUsage, log, modelFor: (deployment) => createModel({ client, deployment }),
   });
   const send = async (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) =>
@@ -39,7 +41,8 @@ async function setup(replies: Record<string, Reply>, options: Options = {}) {
   return { calls, log, recordUsage, send };
 }
 
-const answer = { summary: 'Users cannot log in.', decisions: [], openQuestions: ['Since when?'], actionItems: [] };
+const answer = { summary: 'Users cannot log in.', decisions: [], openQuestions: ['Since when?'], actionItems: [], usedSources: [] };
+const { usedSources: _unused, ...shownAnswer } = answer;
 const responses = (text: string, status = 'completed'): Reply => ({ json: {
   id: 'r', object: 'response', status, usage: { input_tokens: 50, output_tokens: 7 },
   output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
@@ -53,8 +56,8 @@ describe('POST /api/assist', () => {
     const { send, calls, recordUsage } = await setup({ '/responses': responses(JSON.stringify(answer)) });
     const reply = await send(summary);
     expect(reply.status).toBe(200);
-    expect(reply.jsonBody).toEqual({ result: answer, usage: { inputTokens: 50, outputTokens: 7 } });
-    expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', { inputTokens: 50, outputTokens: 7 });
+    expect(reply.jsonBody).toEqual({ result: shownAnswer, sources: [], problems: [], usage: { inputTokens: 50, outputTokens: 7 } });
+    expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', { inputTokens: 50, outputTokens: 7 }, { projectId }, expect.any(Number));
     expect(calls[0]!.body).toMatchObject({ model: 'my-model', store: false, text: { format: { type: 'json_schema', name: 'summary', strict: true } } });
     expect(calls[0]!.body.instructions).not.toContain('SECRET-DETAIL');
     expect(calls[0]!.body.input).toContain('SECRET-DETAIL');
@@ -62,11 +65,11 @@ describe('POST /api/assist', () => {
 
   test('uses the model and the limit from the settings', async () => {
     const useDailyLimit = vi.fn(async () => true);
-    const authorize = vi.fn(async () => ({ ok: true, deployment: 'other-model', dailyLimit: 3 }) as const);
+    const authorize = vi.fn(async () => ({ ok: true, deployment: 'other-model', dailyLimit: 3, monthlyTokens: 1_000 }) as const);
     const { send, calls } = await setup({ '/responses': responses(JSON.stringify(answer)) }, { authorize, useDailyLimit });
     await send(summary);
-    expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId);
-    expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3);
+    expect(authorize).toHaveBeenCalledWith({ userId: 'user-1', name: 'Ann', descriptor: 'd;u', token: 'user-token' }, 'summary', projectId, undefined);
+    expect(useDailyLimit).toHaveBeenCalledWith('user-1', 3, undefined);
     expect(calls[0]!.body.model).toBe('other-model');
   });
 
@@ -82,12 +85,21 @@ describe('POST /api/assist', () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/user-token|SECRET-DETAIL|Ann/);
   });
 
+  test.each([
+    ['429 at the monthly limit', async () => false, 429],
+    ['503 when the month cannot be read', async () => { throw new Error('down'); }, 503],
+  ])('answers %s, without calling the model', async (_name, reserveTokens, status) => {
+    const { send, calls } = await setup({}, { reserveTokens });
+    expect((await send(summary)).status).toBe(status);
+    expect(calls).toEqual([]);
+  });
+
   test('uses Chat Completions for models without Responses support', async () => {
     const { send, calls } = await setup({
       '/responses': { status: 400, json: { error: { message: 'Model not supported' } } },
       '/chat/completions': { json: { choices: [{ message: { content: JSON.stringify(answer) }, finish_reason: 'stop' }], usage: { prompt_tokens: 5, completion_tokens: 6 } } },
     });
-    expect((await send(summary)).jsonBody).toEqual({ result: answer, usage: { inputTokens: 5, outputTokens: 6 } });
+    expect((await send(summary)).jsonBody).toEqual({ result: shownAnswer, sources: [], problems: [], usage: { inputTokens: 5, outputTokens: 6 } });
     expect(calls[1]!.body.response_format).toMatchObject({ type: 'json_schema', json_schema: { name: 'summary', strict: true } });
   });
 
@@ -109,13 +121,28 @@ describe('POST /api/assist', () => {
     expect(log).toHaveBeenCalledWith('error', 'Model request failed', expect.objectContaining({ status: 400, feature: 'summary', userId: 'user-1' }));
   });
 
+  test('gives reserved tokens back when the person reached the daily limit', async () => {
+    const releaseTokens = vi.fn(async () => undefined);
+    const { send, recordUsage } = await setup({}, { useDailyLimit: async () => false, releaseTokens });
+    expect((await send(summary)).status).toBe(429);
+    expect(releaseTokens).toHaveBeenCalledWith(expect.any(Number));
+    expect(recordUsage).not.toHaveBeenCalled();
+  });
+
+  test.each([[400, true], [500, false]])('after the answer %i of the model, gives reserved tokens back: %s', async (status, isGivenBack) => {
+    const { send, recordUsage } = await setup({ '/responses': { status, json: {} } });
+    await send(summary);
+    const [, , , , released] = recordUsage.mock.calls[0] as unknown as [string, string, null, object, number];
+    expect(released > 0).toBe(isGivenBack);
+  });
+
   test('finishes recording before it replies, and counts failed requests', async () => {
     let finish = () => {};
     const recording = new Promise<void>((resolve) => { finish = resolve; });
     const { send, recordUsage } = await setup({ '/responses': { status: 500, json: {} } }, { recordUsage: () => recording });
     let replied = false;
     const reply = send(summary).then((r) => { replied = true; return r; });
-    await vi.waitFor(() => expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', null));
+    await vi.waitFor(() => expect(recordUsage).toHaveBeenCalledWith('summary', 'my-model', null, { projectId }, expect.any(Number)));
     await new Promise((r) => setTimeout(r, 20));
     expect(replied).toBe(false);
     finish();

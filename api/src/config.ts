@@ -4,6 +4,7 @@ import type { ModelPrices } from './usage';
 
 const DEFAULT_DAILY_SUMMARY_LIMIT = 50;
 const DEFAULT_DAILY_REVIEW_LIMIT = 100;
+const DEFAULT_MONTHLY_TOKEN_LIMIT = 20_000_000;
 
 const pricesSchema = z.record(z.string(), z.object({ input: z.number().nonnegative(), output: z.number().nonnegative() }));
 const pricesSettingSchema = z.string().transform((text, context): ModelPrices => {
@@ -23,6 +24,7 @@ const settingsSchema = z.object({
   AzureWebJobsStorage__accountName: z.string().regex(/^[a-z0-9]{3,24}$/, 'must be a storage account name'),
   DAILY_SUMMARY_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_SUMMARY_LIMIT),
   DAILY_REVIEW_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_DAILY_REVIEW_LIMIT),
+  MONTHLY_TOKEN_LIMIT: z.coerce.number().int().min(1).default(DEFAULT_MONTHLY_TOKEN_LIMIT),
   FOUNDRY_DEPLOYMENTS: z.string().default(''),
   MODEL_PRICES: z.preprocess((value) => value || undefined, pricesSettingSchema.optional()),
 });
@@ -31,6 +33,7 @@ export interface Config {
   readonly organization: string;
   readonly foundryEndpoint: string;
   readonly dailyReviewLimit: number;
+  readonly monthlyTokenLimit: number;
   readonly deploymentFor: (feature: Feature) => string;
   /** The deployments an administrator can choose from in the settings. */
   readonly deployments: readonly string[];
@@ -54,6 +57,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     organization: parsed.data.AZDO_ORGANIZATION,
     foundryEndpoint: parsed.data.FOUNDRY_ENDPOINT,
     dailyReviewLimit: parsed.data.DAILY_REVIEW_LIMIT,
+    monthlyTokenLimit: parsed.data.MONTHLY_TOKEN_LIMIT,
     deploymentFor,
     deployments: [...new Set([...FEATURES.map(deploymentFor), ...extra])],
     modelPrices: parsed.data.MODEL_PRICES ?? {},

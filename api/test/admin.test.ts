@@ -11,7 +11,7 @@ const broken: AskModel = async () => { throw new Error('SECRET provider text'); 
 const statusHandler = (overrides: Partial<Parameters<typeof createStatusHandler>[0]> = {}) =>
   createStatusHandler({
     verifyCaller: member, useDailyLimit: async () => true, organization: 'our-org',
-    policy: { getDefaults: async () => ({ deploymentFor: () => 'my-model', dailyLimit: 5 }) }, modelFor: () => working, recordUsage: async () => undefined, log: vi.fn(), ...overrides,
+    policy: { getDefaults: async () => ({ deploymentFor: () => 'my-model', dailyLimit: 5, monthlyTokens: 1_000 }) }, modelFor: () => working, recordUsage: async () => undefined, getMonthTokens: async () => 0, log: vi.fn(), ...overrides,
   });
 
 test('reports a working model', async () => {
@@ -41,6 +41,7 @@ test('reports a broken model without provider details', async () => {
 test.each([
   ['strangers', { verifyCaller: stranger }, 401],
   ['people over their limit', { useDailyLimit: async () => false }, 429],
+  ['anyone after the monthly limit', { getMonthTokens: async () => 1_000 }, 429],
   ['requests while the settings cannot be read', { policy: { getDefaults: async () => { throw new Error('down'); } } }, 503],
   ['requests while the limit cannot be checked', { useDailyLimit: async () => { throw new Error('down'); } }, 503],
 ])('does not call a model for %s', async (_name, overrides, status) => {
@@ -49,17 +50,21 @@ test.each([
   expect(modelFor).not.toHaveBeenCalled();
 });
 
+const place = { projectId: 'p', repositoryId: null, requests: 1, inputTokens: 1, outputTokens: 1, estimatedCost: null };
+const reader = { policy: { getDefaults: async () => ({ deploymentFor: () => 'm', dailyLimit: 5, monthlyTokens: 1_000 }) }, isOrganizationAdmin: async () => { throw new Error('unknown'); } };
 const outcomes = [{ feature: 'improve', shown: 3, accepted: 1, edited: 1 }];
 
 test('returns usage to members only', async () => {
   const report = { days: 30, rows: [] };
-  const usageLog = { record: vi.fn(), report: vi.fn(async () => report) };
-  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).jsonBody).toEqual({ ...report, outcomes });
-  expect((await createUsageHandler({ verifyCaller: stranger, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).status).toBe(401);
-  expect(usageLog.report).toHaveBeenCalledTimes(1);
+  const usageLog = { record: vi.fn(), report: vi.fn(async () => report), getMonthTokens: async () => 7, reportPlaces: async () => [place] };
+  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, ...reader, log: vi.fn() })(request())).jsonBody).toEqual({ ...report, outcomes, month: { tokens: 7, limit: 1_000 }, places: [] });
+  const forAdmin = await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, ...reader, isOrganizationAdmin: async () => true, log: vi.fn() })(request());
+  expect(forAdmin.jsonBody.places).toEqual([place]);
+  expect((await createUsageHandler({ verifyCaller: stranger, usageLog, getOutcomes: async () => outcomes, ...reader, log: vi.fn() })(request())).status).toBe(401);
+  expect(usageLog.report).toHaveBeenCalledTimes(2);
 });
 
 test('says when usage cannot be read', async () => {
-  const usageLog = { record: vi.fn(), report: async () => { throw new Error('down'); } };
-  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, log: vi.fn() })(request())).status).toBe(503);
+  const usageLog = { record: vi.fn(), report: async () => { throw new Error('down'); }, getMonthTokens: async () => 0, reportPlaces: async () => [] };
+  expect((await createUsageHandler({ verifyCaller: member, usageLog, getOutcomes: async () => outcomes, ...reader, log: vi.fn() })(request())).status).toBe(503);
 });

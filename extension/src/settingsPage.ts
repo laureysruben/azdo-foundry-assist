@@ -3,10 +3,13 @@ import type { AdminClient } from './adminClient';
 import type { DirectoryClient } from './directoryClient';
 import { el, messageOf, table } from './dom';
 import { showOrganizationSettings } from './organizationSettings';
+import type { Visibility } from './visibility';
 
 const COST_DIGITS = 4;
+/** From this part of the monthly limit on, the total stands out. */
+const WARNING_SHARE = 0.8;
 
-export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient, directory: DirectoryClient): Promise<void> {
+export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient, directory: DirectoryClient, visibility: Pick<Visibility, 'followOrganization'>): Promise<void> {
   const testButton = el('button', { type: 'button' }, 'Test connection');
   const testStatus = el('p', { role: 'status' });
   const testResult = el('div');
@@ -45,12 +48,13 @@ export async function showSettingsPage(root: HTMLElement, backendUrl: string, cl
 
   const showUsage = async () => {
     try {
-      usage.replaceChildren(...describeUsage(await client.getUsage()));
+      const report = await client.getUsage();
+      usage.replaceChildren(...describeUsage(report), ...describePlaces(report.places, await findNames(report.places, directory)));
     } catch (error) {
       usage.replaceChildren(el('p', {}, messageOf(error)));
     }
   };
-  await Promise.all([showOrganizationSettings(settings, client, directory), showUsage()]);
+  await Promise.all([showOrganizationSettings(settings, client, directory, visibility), showUsage()]);
 }
 
 function describeStatus({ organization, models }: StatusResponse): HTMLElement {
@@ -62,17 +66,39 @@ function describeStatus({ organization, models }: StatusResponse): HTMLElement {
   );
 }
 
-function describeUsage({ days, rows, outcomes }: UsageResponse): HTMLElement[] {
-  if (rows.length === 0) return [el('p', {}, `No requests in the last ${days} days.`)];
+type Places = UsageResponse['places'];
+const formatCost = (cost: number | null) => (cost === null ? 'No price set' : cost.toFixed(COST_DIGITS));
+
+/** Names by ID. Without them the page shows the IDs. */
+async function findNames(places: Places, directory: DirectoryClient): Promise<ReadonlyMap<string, string>> {
+  if (places.length === 0) return new Map();
+  const lists = await Promise.all([directory.getProjects(), directory.getRepositories()].map((list) => list.catch(() => [])));
+  return new Map(lists.flat().map(({ id, name }) => [id, name]));
+}
+
+function describePlaces(places: Places, names: ReadonlyMap<string, string>): HTMLElement[] {
+  if (places.length === 0) return [];
+  const nameOf = (id: string) => names.get(id) ?? id;
+  const cells = places.map(({ projectId, repositoryId, requests, inputTokens, outputTokens, estimatedCost }) => [
+    nameOf(projectId), repositoryId === null ? 'Work items' : `Reviews of ${nameOf(repositoryId)}`,
+    requests.toLocaleString(), inputTokens.toLocaleString(), outputTokens.toLocaleString(), formatCost(estimatedCost),
+  ]);
+  return [el('h2', {}, 'Usage per project'), table(['Project', 'Used for', 'Requests', 'Tokens in', 'Tokens out', 'Estimated cost'], cells)];
+}
+
+function describeUsage({ days, rows, outcomes, month }: UsageResponse): HTMLElement[] {
+  const total = el('p', month.tokens >= month.limit * WARNING_SHARE ? { className: 'warning' } : {}, `This month: ${month.tokens.toLocaleString()} of ${month.limit.toLocaleString()} tokens.`);
+  if (rows.length === 0) return [total, el('p', {}, `No requests in the last ${days} days.`)];
   const cells = rows.map((row) => [
     row.feature,
     row.deployment,
     row.requests.toLocaleString(),
     row.inputTokens.toLocaleString(),
     row.outputTokens.toLocaleString(),
-    row.estimatedCost === null ? 'No price set' : row.estimatedCost.toFixed(COST_DIGITS),
+    formatCost(row.estimatedCost),
   ]);
   return [
+    total,
     el('p', {}, `Last ${days} days, for the whole organization. Costs are estimates in the currency of your MODEL_PRICES setting.`),
     table(['Feature', 'Model deployment', 'Requests', 'Tokens in', 'Tokens out', 'Estimated cost'], cells),
     ...describeOutcomes(outcomes),

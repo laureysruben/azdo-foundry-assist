@@ -1,3 +1,4 @@
+import { COMMENT_PROPERTY, commentAuthorSchema, fieldToText, isBuildAccount, type ReviewContext } from '@assist/shared';
 import { z } from 'zod';
 import type { Environment } from './environment';
 
@@ -5,11 +6,14 @@ const API_VERSION = '7.1';
 const MAX_FILE_BYTES = 300_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 /** Marks the threads this task made. */
-export const COMMENT_PROPERTY = 'FoundryAssist.Key';
-export const SUMMARY_KEY = 'summary';
 const ACTIVE = 1;
 const CLOSED = 4;
 const TEXT_COMMENT = 1;
+const MAX_WORK_ITEMS = 5;
+const MAX_FIELD_LENGTH = 4_000;
+const MAX_TITLE_LENGTH = 1_000;
+const WORK_ITEM_FIELDS = ['System.WorkItemType', 'System.Title', 'System.Description', 'Microsoft.VSTS.TCM.ReproSteps', 'Microsoft.VSTS.Common.AcceptanceCriteria'];
+const PROJECT_FIELD = 'System.TeamProject';
 
 const commit = z.object({ commitId: z.string() });
 const pullRequestSchema = z.object({
@@ -31,6 +35,7 @@ const changesSchema = z.object({
   nextSkip: z.number().nullish(),
   nextTop: z.number().nullish(),
 });
+const itemsSchema = z.object({ value: z.array(z.object({ path: z.string(), isFolder: z.boolean().nullish() })) });
 const threadsSchema = z.object({
   value: z.array(
     z.object({
@@ -38,10 +43,13 @@ const threadsSchema = z.object({
       isDeleted: z.boolean().nullish(),
       properties: z.record(z.string(), z.object({ $value: z.unknown() })).nullish(),
       threadContext: z.object({ filePath: z.string().nullish() }).nullish(),
-      comments: z.array(z.object({ id: z.number(), content: z.string().nullish(), isDeleted: z.boolean().nullish() })).nullish(),
+      comments: z.array(z.object({ id: z.number(), content: z.string().nullish(), isDeleted: z.boolean().nullish(), author: commentAuthorSchema.nullish() })).nullish(),
     }),
   ),
 });
+
+const workItemLinksSchema = z.object({ value: z.array(z.object({ id: z.coerce.number().int() })) });
+const workItemsSchema = z.object({ value: z.array(z.object({ id: z.number(), fields: z.record(z.string(), z.unknown()) }).nullable()) });
 
 export interface Change {
   readonly path: string;
@@ -60,8 +68,9 @@ export interface OwnThread {
 export type PullRequestClient = ReturnType<typeof createPullRequestClient>;
 
 export function createPullRequestClient(environment: Environment, fetchFn: typeof fetch = fetch) {
-  const { collectionUrl, projectId, repositoryId, pullRequestId, token } = environment;
-  const repository = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(projectId)}/_apis/git/repositories/${encodeURIComponent(repositoryId)}`;
+  const { collectionUrl, projectName, projectId, repositoryId, pullRequestId, token } = environment;
+  const project = `${collectionUrl.replace(/\/$/, '')}/${encodeURIComponent(projectId)}/_apis`;
+  const repository = `${project}/git/repositories/${encodeURIComponent(repositoryId)}`;
   const pullRequest = `${repository}/pullRequests/${pullRequestId}`;
 
   const send = async (url: string, query: Record<string, string> = {}, init: RequestInit = {}): Promise<Response> => {
@@ -72,7 +81,7 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (response.status === 403) throw new Error('The build identity may not do this. Give it "Contribute to pull requests" on the repository.');
+    if (response.status === 403) throw new Error('The build account may not do this. Give it "Contribute to pull requests" on the repository.');
     if (!response.ok && response.status !== 404) throw new Error(`Azure DevOps answered ${response.status}`);
     return response;
   };
@@ -98,17 +107,32 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
         iterationId: latest.id,
         sourceCommit: latest.sourceRefCommit.commitId,
         baseCommit: latest.commonRefCommit.commitId,
+        iterations: iterations.value.map(({ id, sourceRefCommit }) => ({ id, sourceCommit: sourceRefCommit.commitId })),
       };
     },
 
-    /** Files that exist after the change. Deleted files have nothing to comment on. */
-    async getChanges(iterationId: number): Promise<readonly Change[]> {
+    /** The work items that the pull request is linked to. Those of other projects stay out: the assistant can be off there, and everyone here sees the summary. */
+    async getWorkItems(): Promise<ReviewContext['workItems']> {
+      const { value: links } = await get(`${pullRequest}/workitems`, workItemLinksSchema);
+      if (links.length === 0) return [];
+      const ids = links.slice(0, MAX_WORK_ITEMS).map(({ id }) => id).join(',');
+      const { value } = await get(`${project}/wit/workitems`, workItemsSchema, { ids, fields: [...WORK_ITEM_FIELDS, PROJECT_FIELD].join(','), errorPolicy: 'omit' });
+      return value.flatMap((item) => {
+        if (!item || String(item.fields[PROJECT_FIELD]).toLowerCase() !== projectName.toLowerCase()) return [];
+        const [type, title, description, reproSteps, acceptanceCriteria] = WORK_ITEM_FIELDS.map((name) => fieldToText(item.fields[name], MAX_FIELD_LENGTH));
+        return [{ id: item.id, type: type ?? '', title: (title ?? '').slice(0, MAX_TITLE_LENGTH), description: description || reproSteps || '', acceptanceCriteria: acceptanceCriteria ?? '' }];
+      });
+    },
+
+    /** Files that exist after the change. Deleted files have nothing to comment on. With "since", only what changed after that iteration. */
+    async getChanges(iterationId: number, since?: number): Promise<readonly Change[]> {
       const entries: z.infer<typeof changesSchema>['changeEntries'] = [];
-      let page: Record<string, string> | null = {};
+      const compareTo: Record<string, string> = since === undefined ? {} : { $compareTo: String(since) };
+      let page: Record<string, string> | null = compareTo;
       while (page) {
         const { changeEntries, nextSkip, nextTop }: z.infer<typeof changesSchema> = await get(`${pullRequest}/iterations/${iterationId}/changes`, changesSchema, page);
         entries.push(...changeEntries);
-        page = nextTop ? { $skip: String(nextSkip ?? 0), $top: String(nextTop) } : null;
+        page = nextTop ? { ...compareTo, $skip: String(nextSkip ?? 0), $top: String(nextTop) } : null;
       }
       return entries.flatMap(({ item, changeType, originalPath, changeTrackingId }) => {
         const kinds = changeType.toLowerCase().split(/,\s*/);
@@ -128,13 +152,21 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       return text.includes('\0') ? null : text;
     },
 
+    /** All files below a folder. Empty when the folder does not exist. */
+    async listFiles(folder: string, commitId: string): Promise<readonly string[]> {
+      const query = { scopePath: folder, recursionLevel: 'Full', 'versionDescriptor.version': commitId, 'versionDescriptor.versionType': 'commit' };
+      const response = await send(`${repository}/items`, query);
+      if (!response.ok) return [];
+      return itemsSchema.parse(await response.json()).value.filter(({ isFolder }) => !isFolder).map(({ path }) => path);
+    },
+
     /** Threads this task made earlier, including resolved and deleted ones. */
     async getOwnThreads(): Promise<readonly OwnThread[]> {
       const { value } = await get(`${pullRequest}/threads`, threadsSchema);
       return value.flatMap(({ id, isDeleted, properties, threadContext, comments }) => {
         const key = properties?.[COMMENT_PROPERTY]?.$value;
         const first = comments?.[0];
-        if (typeof key !== 'string') return [];
+        if (typeof key !== 'string' || !isBuildAccount(first?.author)) return [];
         return [{ id, key, path: threadContext?.filePath ?? null, commentId: isDeleted || first?.isDeleted ? null : (first?.id ?? null), content: first?.content ?? '' }];
       });
     },

@@ -100,6 +100,12 @@ and a project that is off refuses both the panel and the pipeline.
 
 ## 0.6 Reviews that know the repository
 
+**Status:** built. Different from this plan:
+- The model asks for lookups in its normal structured answer, so every model that supports structured outputs works.
+- No lookup for the history of a file: the pipeline checks out only the last commit, to stay fast.
+- After a push, whole files that changed since the last review are reviewed again, not only the new lines.
+- The comparison on ten of our own pull requests still has to be done, with `npm run review-local`.
+
 Today the model gets only the changed lines. It cannot see who calls a changed function, whether a
 helper already exists, or what the project's conventions are.
 
@@ -137,6 +143,12 @@ auto review for many repositories.
 past pull requests with known problems, without more false alarms.
 
 ## 0.7 Setup, auto review and button
+
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- *Off* refuses every review. The mode with a button but no automatic review is *On request*.
+- The setup page cannot see whether the build account has its permission, so it always shows where to grant it.
+- The policy covers the default branch. Other branches and path filters can be added to the policy by hand, and are kept.
+- The daily limit still counts for the build account and not for the person who asked.
 
 **Automatic setup.** A list of repositories in the project settings, each with a status and a **Set up** button:
 1. Opens a pull request that adds a small `foundry-review.yml`. It does not push to the main branch directly.
@@ -181,6 +193,11 @@ merging the pull request and, if needed, granting the one permission.
 
 ## 0.8 Work item help that knows the product
 
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- One profile per project. Extra pages per area path wait until one page turns out to be too little.
+- *Draft it for me* shows the text, and a person saves it in the wiki or a repository.
+- The blind comparison on ten real work items still has to be done.
+
 **Layer 1: product profile.** One short Markdown page per project, optionally with extra pages per area path:
 what the product does, who uses it, terms, main parts, rules that always apply, definition of ready, and one
 or two examples of good work items. It lives in a repository or wiki the team chooses, so changes have a
@@ -204,6 +221,10 @@ gaps, child items and improve. Summary stays fast and uses layers 1 and 2 only.
 
 ## 0.9 Linked repositories
 
+**Status:** built, not yet tried in a real organization. Different from this plan:
+- The setup does not suggest links yet. An administrator knows them, or links the whole project.
+- Giving a pipeline access to a repository by API needs one more high permission, so someone chooses *Permit* once.
+
 - An administrator links repositories, for example "web shop uses orders API and shared library". The setup
   suggests links based on package references, submodules and pipeline resources.
 - The setup adds them to the pipeline file. New projects protect repositories by default, so a pipeline
@@ -222,6 +243,10 @@ gaps, child items and improve. Summary stays fast and uses layers 1 and 2 only.
 file in that repository.
 
 ## 1.0 Hardening
+
+**Status:** built: monthly token limit, usage per project and repository, guides, update and way back. A budget alert is
+a setting in the Azure portal, described in the administrator guide. Still open, because they need the real organization and people: the
+[test plan](docs/test-plan.md), a user from another organization, two weeks of use, and a subscription for team use.
 
 - Security review by a separate agent, focused on: access rules, tokens, text in code or work items that tries
   to steer the model, and linked repositories.

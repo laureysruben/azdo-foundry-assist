@@ -2,7 +2,9 @@
 import { expect, test, vi } from 'vitest';
 import { createAzdoClient } from '../src/azdoClient';
 import { getAccess, requestAssist, sendFeedback } from '../src/backendClient';
+import { createAzdoApi } from '../src/azdoApi';
 import { createDirectoryClient } from '../src/directoryClient';
+import { findProfilePlaces } from '../src/profileForm';
 import type { OpenWorkItem } from '../src/workItem';
 
 const text = { type: 'User Story', title: 'T', description: '', reproSteps: '', acceptanceCriteria: '' };
@@ -59,9 +61,9 @@ test('suggests a fitting child type', async () => {
 });
 
 test('asks the backend and checks its reply', async () => {
-  const good = { result: { criteria: ['a'] }, usage: null };
+  const good = { result: { criteria: ['a'] }, usage: null, sources: [], problems: ['Code could not be searched (403).'] };
   const fetchFn = reply(good);
-  const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', projectId: 'p1', workItem: text, fetchFn: fn });
+  const ask = (fn: typeof fetch) => requestAssist({ backendUrl: 'https://api.test', token: 'tok', feature: 'criteria', projectId: 'p1', workItem: text, workItemId: 7, fetchFn: fn });
   expect(await ask(fetchFn)).toEqual(good);
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/assist');
   await expect(ask(reply({ result: { criteria: 1 }, usage: null }))).rejects.toThrow(/unexpected/);
@@ -81,9 +83,9 @@ test('sends counts, and stays silent when that fails', async () => {
 
 test('asks which features are available in a project', async () => {
   const fetchFn = reply({ features: ['gaps'] });
-  expect(await getAccess('https://api.test', 'tok', 'p1', fetchFn)).toEqual(['gaps']);
+  expect(await getAccess('https://api.test', 'tok', 'p1', undefined, fetchFn)).toEqual(['gaps']);
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/access?project=p1');
-  await expect(getAccess('https://api.test', 'tok', 'p1', reply({}, 503))).rejects.toThrow();
+  await expect(getAccess('https://api.test', 'tok', 'p1', 'r1', reply({}, 503))).rejects.toThrow();
 });
 
 test('finds the ID of a project by its name', async () => {
@@ -112,4 +114,11 @@ test('finds active people and groups', async () => {
   ]);
   expect(String(fetchFn.mock.calls[0]![0])).toContain('filterValue=a+%26+b');
   await expect(createDirectoryClient({ organization: 'o', getToken: async () => 't', fetchFn: reply({}, 403) }).findPeople('ann')).rejects.toThrow(/403/);
+});
+
+test('finds places for the product profile, also without permission for wikis', async () => {
+  const make = (wikis: Response) => createAzdoApi({ organization: 'our-org', getToken: async () => 'tok', fetchFn: async (input) =>
+    String(input).includes('/wiki/') ? wikis : Response.json({ value: [{ id: 'r1', name: 'web' }, { id: 'w1', name: 'Shop.wiki' }] }) });
+  expect(await findProfilePlaces(make(Response.json({ value: [{ repositoryId: 'w1', name: 'Shop.wiki', type: 'projectWiki' }, { repositoryId: 'r1', name: 'web docs', type: 'codeWiki' }] })), 'p')).toEqual([{ id: 'w1', name: 'Wiki: Shop.wiki' }, { id: 'r1', name: 'web' }]);
+  expect(await findProfilePlaces(make(Response.json({}, { status: 403 })), 'p')).toHaveLength(2);
 });

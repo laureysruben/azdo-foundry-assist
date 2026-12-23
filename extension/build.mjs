@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { toTaskVersion } from './taskVersion.mjs';
 
 const TASK_FOLDER = 'FoundryReview'; // must match the task contribution in vss-extension.json
 const backendUrl = process.env.BACKEND_URL;
@@ -10,7 +11,7 @@ if (protocol !== 'https:' && hostname !== 'localhost') throw new Error('BACKEND_
 await rm('dist', { recursive: true, force: true });
 await mkdir('dist', { recursive: true });
 await build({
-  entryPoints: ['src/main.ts', 'src/settings.ts', 'src/project.ts'],
+  entryPoints: ['src/main.ts', 'src/settings.ts', 'src/project.ts', 'src/pullRequest.ts'],
   outdir: 'dist',
   bundle: true,
   minify: true,
@@ -33,9 +34,7 @@ await build({
 });
 // The agent must read the bundle as CommonJS, whatever folder it is in.
 await writeFile(`${TASK_FOLDER}/package.json`, '{ "type": "commonjs" }\n');
-// Azure DevOps only updates a task when its own version rises, so it follows the extension.
 const { version } = JSON.parse(await readFile('vss-extension.json', 'utf8'));
-const [Major, Minor, Patch] = version.split('.').map(Number);
 const task = JSON.parse(await readFile('../task/task.json', 'utf8'));
-await writeFile(`${TASK_FOLDER}/task.json`, `${JSON.stringify({ ...task, version: { Major, Minor, Patch } }, null, 2)}\n`);
+await writeFile(`${TASK_FOLDER}/task.json`, `${JSON.stringify({ ...task, version: toTaskVersion(version) }, null, 2)}\n`);
 await cp('static', 'dist', { recursive: true });

@@ -1,9 +1,9 @@
 import type { AssistResult } from '@assist/shared';
 import { z } from 'zod';
+import { createAzdoApi, rootOf, type AzdoOptions } from './azdoApi';
 import { escapeHtml, listToHtml, textToHtml } from './textToHtml';
 import type { OpenWorkItem } from './workItem';
 
-const API_VERSION = '7.1';
 const CHILD_OF = 'System.LinkTypes.Hierarchy-Reverse';
 const TESTS = 'Microsoft.VSTS.Common.TestedBy-Reverse';
 const TEST_CASE = 'Test Case';
@@ -25,24 +25,12 @@ const processSchema = z.object({ portfolioBacklogs: z.array(category), requireme
 const projectSchema = z.object({ id: z.guid() });
 const createdSchema = z.object({ id: z.number() });
 
-interface AzdoClientOptions {
-  readonly organization: string;
-  readonly getToken: () => Promise<string>;
-  readonly fetchFn?: typeof fetch;
-}
 export type AzdoClient = ReturnType<typeof createAzdoClient>;
 
 /** Uses the signed-in user's own permissions. */
-export function createAzdoClient({ organization, getToken, fetchFn = fetch }: AzdoClientOptions) {
-  const root = `https://dev.azure.com/${encodeURIComponent(organization)}`;
-
-  const call = async <T>(path: string, schema: z.ZodType<T>, init: RequestInit = {}): Promise<T> => {
-    const headers = { ...init.headers, authorization: `Bearer ${await getToken()}` };
-    const response = await fetchFn(`${root}/${path}?api-version=${API_VERSION}`, { ...init, headers });
-    const body: unknown = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(z.object({ message: z.string() }).safeParse(body).data?.message ?? `Azure DevOps refused the request (${response.status}).`);
-    return schema.parse(body);
-  };
+export function createAzdoClient(options: AzdoOptions) {
+  const root = rootOf(options.organization);
+  const call = createAzdoApi(options);
 
   const create = async (source: OpenWorkItem, type: string, fields: Record<string, string>, link: string): Promise<CreatedItem> => {
     if (!source.id) throw new Error('Save this work item, then run the assistant again. New items need a saved work item to link to.');
@@ -54,8 +42,8 @@ export function createAzdoClient({ organization, getToken, fetchFn = fetch }: Az
     const project = encodeURIComponent(source.project);
     const { id } = await call(`${project}/_apis/wit/workitems/$${encodeURIComponent(type)}`, createdSchema, {
       method: 'POST',
-      headers: { 'content-type': 'application/json-patch+json' },
-      body: JSON.stringify(operations),
+      contentType: 'application/json-patch+json',
+      body: operations,
     });
     return { id, url: `${root}/${project}/_workitems/edit/${id}` };
   };

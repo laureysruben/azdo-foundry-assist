@@ -8,5 +8,6 @@ export function defuse(text: string): string {
     .replace(/\](?=[([:])/g, '] ')
     .replace(/<(?=[a-z/!?])/gi, '< ')
     .replace(/@(?=<)/g, '@ ')
-    .replace(/\b(https?|ftp):\/\//gi, '$1:// ');
+    .replace(/(https?|ftp):\/\//gi, '$1:// ')
+    .replace(/(mailto:|www\.)(?=\S)/gi, '$1 ');
 }

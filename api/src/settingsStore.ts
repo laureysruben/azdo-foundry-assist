@@ -1,15 +1,18 @@
 import { odata, type TableClient } from '@azure/data-tables';
-import { organizationSettingsSchema, projectSettingsSchema, type History, type OrganizationSettings, type ProjectSettings } from '@assist/shared';
+import {
+  organizationSettingsSchema, projectSettingsSchema, reviewSettingsSchema,
+  type History, type OrganizationSettings, type ProjectSettings, type ReviewSettings,
+} from '@assist/shared';
 import { z } from 'zod';
 import { CALL_TIMEOUT_MS, createTableOnce, isConflict, isMissing } from './tables';
 
-const ORGANIZATION = 'organization';
 const CURRENT = 'current';
 const HISTORY = 'history-';
 const AFTER_HISTORY = 'history.'; // the first key after everything that starts with "history-"
 const SHOWN_CHANGES = 10;
 const MAX_CHANGE_LINES = 50;
 const MAX_CHANGE_LENGTH = 300;
+const MAX_VALUE_LENGTH = 120;
 /** A table property holds at most 32,768 characters, so longer settings are split over part0, part1 and so on. */
 const PART_LENGTH = 30_000;
 
@@ -19,15 +22,21 @@ export interface Saved<T> {
   /** Null when nothing was saved yet. */
   readonly version: string | null;
 }
+/** What a document holds the settings of. Each scope has its own version and history. */
+export type Scope = { readonly kind: 'organization' } | { readonly kind: 'project' | 'reviews'; readonly projectId: string };
+export type AnySettings = OrganizationSettings | ProjectSettings | ReviewSettings;
 export type SaveResult = 'saved' | 'changed meanwhile';
 
 export interface SettingsStore {
   getOrganization(): Promise<Saved<OrganizationSettings>>;
   getProject(projectId: string): Promise<Saved<ProjectSettings>>;
-  /** Without a project ID it saves the settings of the organization. */
-  save(projectId: string | null, next: OrganizationSettings | ProjectSettings, version: string | null, by: string): Promise<SaveResult>;
-  getHistory(projectId: string | null): Promise<History>;
+  getReviews(projectId: string): Promise<Saved<ReviewSettings>>;
+  save(scope: Scope, next: AnySettings, version: string | null, by: string): Promise<SaveResult>;
+  getHistory(scope: Scope): Promise<History>;
 }
+
+const SCHEMAS = { organization: organizationSettingsSchema, project: projectSettingsSchema, reviews: reviewSettingsSchema } as const;
+const partitionOf = (scope: Scope): string => (scope.kind === 'organization' ? 'organization' : scope.kind === 'project' ? scope.projectId : `${scope.projectId}-reviews`);
 
 const rowSchema = z.looseObject({ etag: z.string() });
 const historyRowSchema = z.object({ at: z.string(), by: z.string(), changes: z.string() });
@@ -36,26 +45,26 @@ const historyRowSchema = z.object({ at: z.string(), by: z.string(), changes: z.s
 export function createSettingsStore(table: SettingsTable, now: () => Date = () => new Date()): SettingsStore {
   const ensureTable = createTableOnce(table);
 
-  const read = async <T>(scope: string, schema: z.ZodType<T>): Promise<Saved<T>> => {
+  const read = async <T extends AnySettings>(scope: Scope): Promise<Saved<T>> => {
+    const schema = SCHEMAS[scope.kind] as unknown as z.ZodType<T>;
     await ensureTable();
     try {
-      const row = rowSchema.parse(await table.getEntity(scope, CURRENT, { abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
+      const row = rowSchema.parse(await table.getEntity(partitionOf(scope), CURRENT, { abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS) }));
       return { settings: schema.parse(JSON.parse(joinParts(row))), version: row.etag };
     } catch (error) {
       if (isMissing(error)) return { settings: schema.parse({}), version: null };
       throw error;
     }
   };
-  const getOrganization = () => read(ORGANIZATION, organizationSettingsSchema);
-  const getProject = (projectId: string) => read(projectId, projectSettingsSchema);
 
   return {
-    getOrganization,
-    getProject,
-    async save(projectId, next, version, by) {
-      const current = await (projectId === null ? getOrganization() : getProject(projectId));
+    getOrganization: () => read<OrganizationSettings>({ kind: 'organization' }),
+    getProject: (projectId) => read<ProjectSettings>({ kind: 'project', projectId }),
+    getReviews: (projectId) => read<ReviewSettings>({ kind: 'reviews', projectId }),
+    async save(scope, next, version, by) {
+      const current = await read(scope);
       if (current.version !== version) return 'changed meanwhile';
-      const partitionKey = projectId ?? ORGANIZATION;
+      const partitionKey = partitionOf(scope);
       const at = now();
       const document = { partitionKey, rowKey: CURRENT, ...splitParts(JSON.stringify(next)) };
       // The newest change sorts first. The random part keeps two changes in one millisecond apart.
@@ -76,9 +85,9 @@ export function createSettingsStore(table: SettingsTable, now: () => Date = () =
         throw error;
       }
     },
-    async getHistory(projectId) {
+    async getHistory(scope) {
       await ensureTable();
-      const filter = odata`PartitionKey eq ${projectId ?? ORGANIZATION} and RowKey ge ${HISTORY} and RowKey lt ${AFTER_HISTORY}`;
+      const filter = odata`PartitionKey eq ${partitionOf(scope)} and RowKey ge ${HISTORY} and RowKey lt ${AFTER_HISTORY}`;
       const pages = table.listEntities({ abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS), queryOptions: { filter } }).byPage({ maxPageSize: SHOWN_CHANGES });
       for await (const page of pages) {
         return page.map((entity) => {
@@ -101,7 +110,11 @@ function joinParts(row: Readonly<Record<string, unknown>>): string {
 
 /** For example "features.improve.enabled: true → false". */
 export function describeChanges(before: unknown, after: unknown): string[] {
-  const [old, next] = [new Map(flatten(before)), new Map(flatten(after))];
+  const [all, allNext] = [flatten(before), flatten(after)];
+  // "profile" can be empty on one side and have parts on the other. The lines of the parts say enough.
+  const withoutParents = (entries: [string, unknown][], others: [string, unknown][]) =>
+    new Map(entries.filter(([path]) => !others.some(([other]) => other.startsWith(`${path}.`))));
+  const [old, next] = [withoutParents(all, allNext), withoutParents(allNext, all)];
   const lines = [...new Set([...old.keys(), ...next.keys()])].flatMap((path) => {
     const change = describeChange(old.get(path), next.get(path));
     return change ? [`${path}: ${change}`.slice(0, MAX_CHANGE_LENGTH)] : [];
@@ -112,7 +125,8 @@ export function describeChanges(before: unknown, after: unknown): string[] {
 /** Null when nothing changed. Lists name only what was added and removed. */
 function describeChange(before: unknown, after: unknown): string | null {
   if (!Array.isArray(before) || !Array.isArray(after)) {
-    return JSON.stringify(before) === JSON.stringify(after) ? null : `${describeValue(before)} → ${describeValue(after)}`;
+    if (JSON.stringify(before) === JSON.stringify(after)) return null;
+    return [before, after].some(isLongText) ? 'changed' : `${describeValue(before)} → ${describeValue(after)}`;
   }
   const missingFrom = (others: readonly unknown[], entries: readonly unknown[]) => {
     const ids = new Set(others.map(idOf));
@@ -127,9 +141,12 @@ function flatten(value: unknown, path = ''): [string, unknown][] {
   return Object.entries(value).flatMap(([key, child]) => flatten(child, path ? `${path}.${key}` : key));
 }
 
+const isLongText = (value: unknown): boolean => typeof value === 'string' && (value.length > MAX_VALUE_LENGTH || value.includes('\n'));
+
 function describeValue(value: unknown): string {
   if (Array.isArray(value)) return value.map(nameOf).join(', ') || 'nobody';
   if (value === undefined) return 'not set';
+  if (value === '') return 'empty';
   return value === null ? 'default' : String(value);
 }
 

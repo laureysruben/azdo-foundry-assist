@@ -1,7 +1,7 @@
 import { FEATURES, type Outcome, type StatusResponse, type UsageResponse } from '@assist/shared';
 import type { UseDailyLimit } from './dailyLimit';
 import type { AskModel } from './foundry';
-import { describeError, failure, forMembers, success, type Log, type VerifyCaller } from './http';
+import { describeError, failure, forMembers, success, type Caller, type Log, type VerifyCaller } from './http';
 import type { Policy } from './policy';
 import { recordSafely, type UsageLog } from './usage';
 
@@ -15,13 +15,14 @@ interface StatusDependencies {
   readonly organization: string;
   readonly policy: Pick<Policy, 'getDefaults'>;
   readonly modelFor: (deployment: string) => AskModel;
+  readonly getMonthTokens: UsageLog['getMonthTokens'];
   readonly recordUsage: UsageLog['record'];
   readonly log: Log;
 }
 
 /** Sends one tiny request to every model in use. It counts as one request for the daily limit. */
 export function createStatusHandler(dependencies: StatusDependencies) {
-  const { verifyCaller, useDailyLimit, organization, policy, modelFor, recordUsage, log } = dependencies;
+  const { verifyCaller, useDailyLimit, organization, policy, modelFor, recordUsage, getMonthTokens, log } = dependencies;
 
   const isWorking = async (deployment: string): Promise<boolean> => {
     try {
@@ -39,6 +40,7 @@ export function createStatusHandler(dependencies: StatusDependencies) {
     let defaults: Awaited<ReturnType<Policy['getDefaults']>>;
     try {
       defaults = await policy.getDefaults();
+      if ((await getMonthTokens()) >= defaults.monthlyTokens) return failure(429, 'The organization reached its monthly limit.');
       if (!(await useDailyLimit(userId, defaults.dailyLimit))) return failure(429, 'You reached the daily limit.');
     } catch (error) {
       log('error', 'Settings or daily limit check failed', { userId, ...describeError(error) });
@@ -59,18 +61,23 @@ export function createStatusHandler(dependencies: StatusDependencies) {
 
 interface UsageDependencies {
   readonly verifyCaller: VerifyCaller;
-  readonly usageLog: UsageLog;
+  readonly usageLog: Omit<UsageLog, 'record' | 'reserve' | 'release'>;
+  readonly policy: Pick<Policy, 'getDefaults'>;
+  readonly isOrganizationAdmin: (caller: Caller) => Promise<boolean>;
   readonly getOutcomes: () => Promise<readonly Outcome[]>;
   readonly log: Log;
 }
 
-export function createUsageHandler({ verifyCaller, usageLog, getOutcomes, log }: UsageDependencies) {
-  return forMembers(verifyCaller, async (_request, { userId }) => {
+export function createUsageHandler({ verifyCaller, usageLog, policy, isOrganizationAdmin, getOutcomes, log }: UsageDependencies) {
+  return forMembers(verifyCaller, async (_request, caller) => {
     try {
-      const [usage, outcomes] = await Promise.all([usageLog.report(), getOutcomes()]);
-      return success({ ...usage, outcomes: [...outcomes] } satisfies UsageResponse);
+      const isAdmin = await isOrganizationAdmin(caller).catch(() => false); // everyone may see the totals
+      const [usage, outcomes, tokens, { monthlyTokens }, places] = await Promise.all([
+        usageLog.report(), getOutcomes(), usageLog.getMonthTokens(), policy.getDefaults(), isAdmin ? usageLog.reportPlaces() : [],
+      ]);
+      return success({ ...usage, outcomes: [...outcomes], month: { tokens, limit: monthlyTokens }, places } satisfies UsageResponse);
     } catch (error) {
-      log('error', 'Usage report failed', { userId, ...describeError(error) });
+      log('error', 'Usage report failed', { userId: caller.userId, ...describeError(error) });
       return failure(503, 'Usage could not be read. Try again shortly.');
     }
   });

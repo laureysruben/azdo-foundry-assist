@@ -15,9 +15,23 @@ export const statusResponseSchema = z.object({
 });
 export type StatusResponse = z.infer<typeof statusResponseSchema>;
 
+const placeUsageSchema = z.object({
+  projectId: z.string(),
+  /** Null for help with work items. */
+  repositoryId: z.string().nullable(),
+  requests: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  estimatedCost: z.number().nullable(),
+});
+
 export const usageResponseSchema = z.object({
   days: z.number(),
   outcomes: z.array(outcomeSchema).default([]),
+  /** All tokens since the start of the calendar month (UTC), and how many are allowed. */
+  month: z.object({ tokens: z.number(), limit: z.number() }),
+  /** Only for organization administrators, because it names projects that others cannot see. */
+  places: z.array(placeUsageSchema).default([]),
   rows: z.array(
     z.object({
       feature: z.string(),

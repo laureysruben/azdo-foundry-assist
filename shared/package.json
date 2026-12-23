@@ -1,1 +1,17 @@
-{"name":"@assist/shared","version":"0.0.1","private":true,"type":"module","exports":"./src/index.ts","dependencies":{"zod":"^4.6.7"}}
+{
+  "name": "@assist/shared",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./files": "./src/files.ts"
+  },
+  "dependencies": {
+    "picomatch": "^4.0.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/picomatch": "^4.0.3"
+  }
+}

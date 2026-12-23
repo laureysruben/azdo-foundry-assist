@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { textToHtml } from '../src/textToHtml';
 import { addCriteria, changeFields, hasRichContent, readWorkItem, type WorkItemForm } from '../src/workItem';
 
@@ -106,3 +106,29 @@ test.each([
 });
 
 test('converts empty text to nothing', () => expect(textToHtml('\n')).toBe(''));
+
+describe('images in Markdown suggestions', () => {
+  const old = 'See [doc](https://wiki/x) and ![a](https://host/i.png?a=1&b=2) ![b](https://host/i(1).png) `<img src="old">`';
+  const suggest = async (text: string) => {
+    const { form, values } = fakeForm({ [TITLE]: 'T', [DESCRIPTION]: old });
+    await changeFields(form, await readWorkItem(form), [{ field: 'description', text }]);
+    return String(values[DESCRIPTION]);
+  };
+
+  test('stay when they were there', async () => {
+    expect(await suggest('New ![a](https://host/i.png?a=1&b=2) `<img src="old">`')).toBe('New ![a](https://host/i.png?a=1&amp;b=2) `<img src="old">`');
+  });
+  test.each([
+    ['a new address', '![ ](https://evil.test/?d=1)'],
+    ['an address in the description of another image', '![ [ ](https://wiki/x) ](https://evil.test/?d=1)'],
+    ['a longer address with brackets', '![b](https://host/i(1).png?d=1)'],
+    ['a reference', '![a][b]\n\n[b]: https://evil.test/'],
+    ['code that is not closed', 'a `foo\n`![x](https://evil.test/)`'],
+    ['two kinds of code blocks', '~~~\n```\n~~~\n![x](https://evil.test/)\n```'],
+  ])('are blocked with %s', async (_name, text) => {
+    expect(await suggest(text)).not.toContain('![');
+  });
+  test('are blocked as HTML in something that looks like code', async () => {
+    expect(await suggest('a `foo\n`<img alt=">" src="https://evil.test/">` `<id>`')).toBe('a `foo\n`&lt;img alt=">" src="https://evil.test/">` `<id>`');
+  });
+});

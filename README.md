@@ -3,7 +3,10 @@
 Azure DevOps Services extension that uses your own Microsoft Foundry model.
 The assistant sits in the work item form. It can summarize, improve texts, write acceptance criteria,
 split work into child items, write test cases and find gaps. Nothing is saved or created until you
-choose it. A pipeline task can also review pull requests. See [PLAN.md](PLAN.md).
+choose it. A pipeline task can also review pull requests.
+
+[User guide](docs/user-guide.md) · [Administrator guide](docs/admin-guide.md) · [Where data goes](docs/data.md) ·
+[Test plan](docs/test-plan.md) · [Plan](PLAN-1.0.md)
 
 | Folder | Contents |
 |---|---|
@@ -162,21 +165,20 @@ The `.vsix` file is in `extension/dist-package`. Raise `version` in
 Get the latest code with `git pull`, set the values from steps 1 and 3 again if you opened a new
 window, and repeat steps 4, 5 and 6.
 
-From 0.4 to 0.5, use this order, because the new backend refuses requests from the old extension:
-
-1. Upload the extension (steps 5 and 6).
-2. Have an organization administrator approve the new permissions under Organization settings > Extensions:
-   reading projects, and reading people and groups. Until then the old version stays active.
-3. Check that the extension shows version 0.5, then update the backend (step 4).
+From 0.4 to a later version, follow [the administrator guide](docs/admin-guide.md#update): upload the extension first,
+approve its new permissions, and only then update the backend.
 
 ## Settings
 
 Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use per
-feature. Members of **Project Collection Administrators** can also change there:
+feature. Members of **Project Collection Administrators**, and others with the permission *Edit instance-level
+information*, can also change there:
 
 - which features are on, and whether everyone or only selected people and groups can use them
 - which projects can use the assistant, and whether new projects can
-- the model for each feature, and the daily limits
+- the model for each feature, the daily limits, and the monthly token limit of the organization
+
+They also see the usage per project and repository
 
 Project settings > Extensions > **Foundry Assist** lets project administrators turn the assistant or single
 features off for their project. They cannot turn on what the organization turned off. Pull request reviews
@@ -194,40 +196,120 @@ These app settings on the Function App hold the defaults:
 | `FOUNDRY_DEPLOYMENTS` | Other deployments that administrators can choose, separated by commas |
 | `DAILY_SUMMARY_LIMIT` | Requests per person per day (default 50) |
 | `DAILY_REVIEW_LIMIT` | Pull request reviews per day for each pipeline identity (default 100) |
+| `MONTHLY_TOKEN_LIMIT` | Tokens in and out for the whole organization per calendar month (default 20,000,000). Everything stops at this limit |
 | `MODEL_PRICES` | Prices per million tokens for the cost estimate, as JSON: `{"my-deployment":{"input":0.4,"output":1.6}}`. Look up the current prices of your model |
 
 Creating the backend again with the Bicep template replaces settings you changed by hand.
 
+## Knowledge of the product
+
+For each work item, the model also gets:
+
+- The **product profile**: one Markdown page about what the product does, who uses it, its terms and rules. Choose it in
+  the project settings. **Draft it for me** writes a first version from the wiki, README files and recent
+  work items. It does not save it: check it, then add it to your wiki or a repository.
+- The parent, sibling, child and linked work items in the same project.
+
+For **Improve**, **Child items** and **Find gaps** it can also search work items, the wiki and the code of the project, a few
+times per question. Each of these can be turned off in the project settings. Code search needs Microsoft's
+[Code Search](https://marketplace.visualstudio.com/items?itemName=ms.vss-code-search) extension, and leaves out what
+`.foundry-review.json` in that repository excludes.
+
+Everything is read with the permissions of the person who asks. The panel lists what the answer is **based on**. An
+improvement may only add a fact when it names one of those sources.
+
 ## Pull request reviews
 
-1. Add a pipeline, for example `foundry-review.yml` on the main branch:
+Project settings > Extensions > **Foundry Assist** lists the repositories of the project. A project administrator:
 
-   ```yaml
-   trigger: none
-   pool:
-     vmImage: ubuntu-latest
-   steps:
-     - checkout: none
-     - task: FoundryReview@0
-   ```
+1. Gives the project's **Build Service** account **Contribute to pull requests** (once, the page links to it).
+2. Selects repositories and **Save and set up selected**. This opens a pull request with `foundry-review.yml`.
+3. Merges it, then selects the repository and the same button again. This creates the pipeline and an
+   **optional** build policy on the default branch.
 
-2. Repository settings > Security: give the project's **Build Service** account
-   **Contribute to pull requests**.
-3. Branch policies of the main branch > Build validation: add the pipeline as an **optional** check.
+| Automatic review | When it reviews |
+|---|---|
+| New pull requests (default) | Once, when the pull request opens or stops being a draft. The pipeline also starts after a push, but then stops without using tokens |
+| Every update | Also after every push |
+| On request | Only when someone asks for it |
+| Off | Never. The backend also refuses requests, and the policies of the pipeline are switched off |
 
-The task comments on at most 10 lines per run and keeps one summary up to date. It does not repeat its
-comments, skips drafts, and never fails the build. Optional settings go in `.foundry-review.json` in the
+**Review with AI** in the menu of a pull request, and on its **AI review** tab, starts a review at any time, also for a
+draft or a commit that was reviewed before. It needs the permission to queue builds.
+
+Setting up needs the permissions to push a branch, create pipelines and edit policies. To do it by hand instead, add this
+file, a pipeline for it, and an optional build policy:
+
+```yaml
+trigger: none
+pool:
+  vmImage: ubuntu-latest
+steps:
+  - checkout: self
+    fetchDepth: 1
+  - task: FoundryReview@0
+```
+
+The model sees the changed lines, the linked work items, and what your team wrote down about how it works (see
+[Rules for reviews](#rules-for-reviews)). It can also list folders, search and read files in the checked-out code, to find
+for example callers that the change breaks. It then checks its own findings a second time and drops the ones it
+cannot prove. With `checkout: none` it reviews only the changed lines.
+
+The task comments on at most 10 lines per run and keeps one summary up to date, with the acceptance criteria that are
+covered and the tokens used. It does not repeat its comments, skips drafts, and never fails the build. After a new push it
+reviews only the files that changed since its last review. Settings for one repository go in `.foundry-review.json` in the
 root of the **target** branch. A change to it therefore only counts after it is merged:
 
 ```json
-{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5 }
+{ "instructions": "Money is always in cents.", "exclude": ["generated/**"], "maxComments": 5, "maxLookups": 12 }
 ```
 
+`maxLookups` is the number of rounds in which the model can look something up, at most 12. More rounds find more and cost
+more; 0 reviews only the changed lines.
+
 Lock files, build output and common secret files (`.env`, `*.pem`, `*.key` and similar) are never sent.
-The changed code of other files is, so exclude folders that your team may not share with the model.
+Other files in the repository can be, not only changed ones, so exclude folders that your team may not share with the model.
+A path in `exclude` starts at the top folder. Use `**/appsettings.json` for a file in any folder.
 
 People who can change `foundry-review.yml` in a pull request also control what that build does, like with
-any pipeline. Add a branch policy that requires your approval for that file if this matters to you.
+any pipeline. They can then read every repository that the build account can read, linked ones included. To check such changes
+before the merge, add yourself under **Automatically included reviewers** in the branch policy, for the path `/foundry-review.yml`.
+That does not stop the run itself, so only link repositories that everyone who can push here may read.
+Reviews cannot be started from the menu for a pull request from a fork.
+
+### Rules for reviews
+
+| Where | For |
+|---|---|
+| **Project settings > Foundry Assist > Review rules for all repositories** | General rules, for every repository in the project |
+| `instructions` in `.foundry-review.json` | Rules for one repository, such as one with only SQL. These win where they contradict the general rules |
+| `AGENTS.md`, `CLAUDE.md` | How the team works. Also read in the folders of the changed files, for those folders |
+| `.github/copilot-instructions.md` | The same, for the whole repository |
+| `.github/instructions/*.instructions.md` | Only when `applyTo` matches a changed file |
+| `CONTRIBUTING.md`, `README.md` | Background |
+
+The model treats the first two as rules, and the files as background: it can report clear violations of them. All files come from the
+**target** branch. It gets at most 6,000 characters of each file and 30,000 of all files together, from the top of this table down. A file that no longer fits is left out,
+and it looks in at most 50 folders. The log of the run says so. The model does not follow links
+in a file to other files.
+
+When a change makes a rule or file out of date, the summary says so. Nothing changes by itself: update the text yourself, preferably in the same
+pull request.
+
+### Other repositories
+
+A change can break code in another repository. Under **Also reads** on the same settings page, choose the repositories
+that reviews of a repository may read, at most 19, or **Link everything in this project**. This changes the pipeline file, so it
+takes a pull request again. The first run then waits until someone chooses **Permit** on the page of that run.
+
+- People who can read the pull request see quotes from the linked repositories, also without access to them.
+- Each linked repository uses the exclusions in its own `.foundry-review.json`.
+- Repositories in another project also need rights for the build account and **Limit job authorization scope to current
+  project** turned off. A project where the assistant is off is never read.
+- When the code of a linked repository cannot be fetched, the review goes on without it and the log says so. But when
+  Azure DevOps cannot find the repository or branch at all, for example after a rename, the pipeline does not start. The settings page then
+  says that the pipeline file differs: select the repository and save again.
+- In a pipeline file made by hand, check out each linked repository with `path: s/linked-<repository ID>`.
 
 ## Checking quality
 
@@ -246,6 +328,13 @@ npm.cmd run evaluate -w eval
 
 Add your own cases as JSON files in `eval/cases`, in the format of `eval/examples`. Git ignores that
 folder, so real work items stay on your computer. Add `-- --verbose` to see the answers.
+
+Compare review settings or models on past pull requests, without posting anything. Give a local clone, the target
+and the source, once with and once without `--diff-only`:
+
+```bash
+npm run review-local -w eval -- ../my-repository <target-commit> <source-commit> --with=../other-repository
+```
 
 The settings page shows how many suggestions people used, changed or ignored. For review comments, resolve
 useful ones as **Resolved** and others as **Won't fix**, then count them with:
