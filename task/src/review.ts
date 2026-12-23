@@ -88,7 +88,7 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
     await client.addComment(key, toMarkdown(comment), { change: file.change, line, length: text.length, iterationId: details.iterationId });
   }
   // Last, so that a run that stopped halfway is done again. Comments already placed are recognized by their key.
-  const summary = describeReview({ investigation, outdated: selectOutdated(investigation.result.outdated, review, alreadyChanged), reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
+  const summary = describeReview({ investigation, outdated: selectOutdated(investigation.result.outdated, review, alreadyChanged, summaryThread?.content ?? ''), reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
   if (summaryThread?.commentId) await client.updateComment(summaryThread.id, summaryThread.commentId, summary);
   else await client.addSummary(SUMMARY_KEY, summary);
   const { lookups, inputTokens, outputTokens } = investigation;
@@ -125,8 +125,8 @@ function selectComments(comments: readonly ReviewComment[], files: readonly Revi
 }
 
 /** Only instructions that the model really got, because it can also make up a file. An earlier push may have updated a file already, which the model cannot see now. The review of that push could, so what it named stays. */
-function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context, earlier }: ReviewRequest, alreadyChanged: readonly string[]): ReviewResult['outdated'] {
-  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)].filter((source) => !alreadyChanged.includes(source) || earlier?.summary.includes(startOutdated(source)));
+function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context }: ReviewRequest, alreadyChanged: readonly string[], lastSummary: string): ReviewResult['outdated'] {
+  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)].filter((source) => !alreadyChanged.includes(source) || lastSummary.includes(startOutdated(source)));
   const simplify = (source: string) => source.trim().replace(/^\//, '').toLowerCase();
   return outdated
     .flatMap(({ source, explanation }) => {

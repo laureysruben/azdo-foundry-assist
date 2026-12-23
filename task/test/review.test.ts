@@ -238,7 +238,7 @@ describe('reviewing a pull request', () => {
   test('keeps naming an outdated file that the first push changed without fixing it', async () => {
     const files = { '/README.md': 'Uses .NET 8. New line.', '/other.ts': 'x' };
     const { world, client } = fakeAzureDevOps({ source: files, target: { '/README.md': 'Uses .NET 8.' }, changes: [edit('/README.md'), edit('/other.ts', { changeType: 'add' })], recent: [edit('/other.ts', { changeType: 'add' })], base: { '/README.md': 'Uses .NET 8.' }, sourceCommit: 'old' });
-    const outdated = async () => ({ summary: 'S', comments: [], criteria: [], outdated: [{ source: '/README.md', explanation: 'Names .NET 8' }] });
+    const outdated = async () => ({ summary: 'S'.repeat(7_000), comments: [], criteria: [], outdated: [{ source: '/README.md', explanation: 'Names .NET 8' }] });
     await run(client, outdated);
     world.sourceCommit = 'source2';
     await run(client, outdated);
