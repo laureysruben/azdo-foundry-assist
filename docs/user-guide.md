@@ -39,4 +39,5 @@ The review places comments on lines and one summary, which it keeps up to date. 
 | Reviews are not set up, or turned off | Ask a project administrator |
 | The last review did not finish, or the last run had a problem | Open the pipeline run from the tab. The step **Review pull request** says why |
 | The wiki or code could not be searched | The answer is made without it. You may not have access, or the search is not installed |
+| No *AI assistant* group, *AI review* tab or *Review with AI* | The assistant is off for this project. Ask an administrator |
 | No buttons in the work item | The features are off for this project or for you |

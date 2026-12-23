@@ -138,7 +138,7 @@ test('says that projects can be missing when their list did not load', async () 
   const { shown, followOrganization } = setup({ projects: { exceptions: { [P1]: false } } }, { getProjects: async () => { throw new Error('Offline.'); } });
   await shown;
   button('Save settings').click();
-  await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*Reload the page/s));
+  await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*Reload the page.*list of projects/s));
   expect(followOrganization).toHaveBeenCalledWith({ enabledByDefault: true, exceptions: { [P1]: false } }, []);
 });
 

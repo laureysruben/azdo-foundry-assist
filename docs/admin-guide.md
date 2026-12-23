@@ -54,7 +54,9 @@ Going from 0.4 or later straight to the newest version is fine.
 3. Approve the new permissions under **Organization settings > Extensions**. Until then the old version stays active.
 4. Check that the new version is active. Then deploy the backend. In between, some features do not work.
 5. Reload open Azure DevOps tabs before you change settings. An old tab does not know the new settings.
-6. Use **Test connection**, and open a work item.
+6. Coming from a version before 1.0.1, save the organization settings once, and the settings of each project that turned the assistant off itself.
+   Until then it stays visible there.
+7. Use **Test connection**, and open a work item.
 
 Settings stay. The first review after an update can take a few minutes longer, because agents fetch the new task.
 

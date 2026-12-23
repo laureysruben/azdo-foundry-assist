@@ -22,7 +22,7 @@ export async function showOrganizationSettings(root: HTMLElement, client: AdminC
     save: client.saveOrganizationSettings,
     afterSave: async ({ projects }) => {
       await visibility.followOrganization(projects, found.projects.map(({ id }) => id));
-      if (found.problem) throw new Error('The list of projects could not be loaded. Reload the page before you save again.');
+      if (found.problem) throw new Error('The list of projects could not be loaded.');
     },
     build: (reply) => buildForm(reply, found, directory.findPeople),
   });

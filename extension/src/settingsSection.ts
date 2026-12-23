@@ -32,7 +32,7 @@ export async function showSettingsSection<T, R extends Loaded<T>>(root: HTMLElem
         button.disabled = form.disabled = true;
         status.textContent = 'Saving…';
         const saved = await save(settings, reply.version);
-        const problem = await afterSave?.(settings).then(() => '', (error: unknown) => `\nThe assistant could not be shown or hidden everywhere, so it can still be visible where it is off. Save again to retry. ${messageOf(error)}`);
+        const problem = await afterSave?.(settings).then(() => '', (error: unknown) => `\nThe assistant could not be shown or hidden everywhere, so it can be visible where it is off, or missing where it is on. Reload the page and save again. ${messageOf(error)}`);
         await show(saved, `Saved. It applies from the next request.${problem ?? ''}`);
       } catch (error) {
         status.textContent = messageOf(error);
