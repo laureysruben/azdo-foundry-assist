@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Environment } from './environment';
 
 const TIMEOUT_MS = 180_000;
-const OLD_BACKEND = 'The backend and this task do not match. Deploy the newest backend.';
+const OLD_BACKEND = 'The backend refused this review or gave an unexpected answer. If it is older than this task, deploy the newest backend.';
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   400: OLD_BACKEND,
   401: 'The backend did not accept the identity of this build.',

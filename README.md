@@ -289,8 +289,9 @@ Reviews cannot be started from the menu for a pull request from a fork.
 | `CONTRIBUTING.md`, `README.md` | Background |
 
 The model treats the first two as rules, and the files as background: it can report clear violations of them. All files come from the
-**target** branch. It gets at most 6,000 characters of each file and 30,000 of all files together, from the top of this table down. It does not
-follow links in a file to other files.
+**target** branch. It gets at most 6,000 characters of each file and 30,000 of all files together, from the top of this table down. With changes in more
+than 50 folders, it looks in the 50 with the most changes. The log of the run names what was left out. The model does not follow links
+in a file to other files.
 
 When a change makes a rule or file out of date, the summary says so. Nothing changes by itself: update the text yourself, preferably in the same
 pull request.

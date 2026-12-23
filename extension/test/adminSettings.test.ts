@@ -96,7 +96,7 @@ test('keeps project settings when the projects cannot be loaded', async () => {
 
 test('a project can turn features off', async () => {
   const reply = { settings: projectSettingsSchema.parse({ disabledFeatures: ['tests'] }), version: 'v1', history: [], available: FEATURES.filter((f) => f !== 'gaps') };
-  const saveProjectSettings = vi.fn(async () => reply);
+  const saveProjectSettings = vi.fn(async (_project: string, settings: typeof reply.settings) => ({ ...reply, settings }));
   const check = vi.fn(async () => { throw new Error('Nothing was saved.'); }).mockRejectedValueOnce(new Error('Nothing was saved.')).mockResolvedValue(undefined as never);
   const followProject = vi.fn(async () => undefined);
   const draft = vi.fn(async () => '# <b>Shop</b>');
@@ -148,6 +148,16 @@ test('a project says when the assistant could not be hidden', async () => {
   await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings: async () => reply }, P1, { getPlaces: async () => [], draft: vi.fn(), check: vi.fn() }, { followProject: async () => { throw new Error('No access'); } });
   button('Save settings').click();
   await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*No access/s));
+});
+
+test('says when an older backend did not keep the review rules', async () => {
+  const reply = { settings: projectSettingsSchema.parse({}), version: 'v1', history: [], available: [...FEATURES] };
+  await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings: async () => reply }, P1, { getPlaces: async () => [], draft: vi.fn(), check: vi.fn() }, { followProject: vi.fn() });
+  const rules = byLabel<HTMLTextAreaElement>('Review rules for all repositories');
+  rules.value = 'Use cents.';
+  button('Save settings').click();
+  await vi.waitFor(() => expect(root.textContent).toContain('The review rules were not saved'));
+  expect(rules.isConnected && rules.value).toBe('Use cents.');
 });
 
 test('does not show or hide anything when saving fails', async () => {

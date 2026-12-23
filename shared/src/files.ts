@@ -17,7 +17,8 @@ export function createExclusions(rules: Pick<ReviewRules, 'exclude'>): IsExclude
 /** Takes patterns and paths with or without a leading slash. */
 export function createMatcher(patterns: readonly string[]): (path: string) => boolean {
   // The same letter with an accent can be written in two ways.
-  const matches = picomatch(patterns.map((pattern) => pattern.replace(/^\//, '').normalize()), { dot: true, nocase: true });
+  const usable = patterns.map((pattern) => pattern.replace(/^\//, '').normalize()).filter(Boolean); // an empty pattern is an error
+  const matches = picomatch(usable, { dot: true, nocase: true });
   return (path) => matches(path.replace(/^\//, '').normalize());
 }
 

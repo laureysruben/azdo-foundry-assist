@@ -61,6 +61,8 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
   if (repositories.length === 0) log('The code of this pull request is not checked out, so only the changed lines are reviewed.');
   const missing = linked.filter(({ name }) => !repositories.some((repository) => repository.name === name));
   if (repositories.length > 0 && missing.length > 0) log(`These linked repositories are not checked out, so they were not searched: ${missing.map(({ name }) => name).join(', ')}. Check the pipeline file, the permissions of the build account, and .foundry-review.json in those repositories.`);
+  // Also after an earlier review, because the summary is about the whole pull request.
+  const alreadyChanged = (others ?? []).filter((path) => !isExcluded(path));
   const review: ReviewRequest = {
     title: details.title.slice(0, MAX_TITLE_LENGTH),
     description: details.description.slice(0, MAX_DESCRIPTION_LENGTH),
@@ -71,8 +73,8 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
       .filter((thread) => thread.path !== null && thread.content !== '')
       .slice(-MAX_KNOWN)
       .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
-    earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: others.filter((path) => !isExcluded(path)).slice(0, MAX_EARLIER_FILES) },
-    context: await collectContext({ client, repositories, changedPaths: files.map(({ change }) => change.path), isExcluded, targetCommit: details.targetCommit, log }),
+    earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: alreadyChanged.slice(0, MAX_EARLIER_FILES) },
+    context: await collectContext({ client, repositories, changedPaths: [...files.map(({ change }) => change.path), ...alreadyChanged], isExcluded, targetCommit: details.targetCommit, log }),
   };
   const investigation = await investigate({
     ask,
@@ -86,7 +88,7 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
     await client.addComment(key, toMarkdown(comment), { change: file.change, line, length: text.length, iterationId: details.iterationId });
   }
   // Last, so that a run that stopped halfway is done again. Comments already placed are recognized by their key.
-  const summary = describeReview({ investigation, outdated: selectOutdated(investigation.result.outdated, review), reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
+  const summary = describeReview({ investigation, outdated: selectOutdated(investigation.result.outdated, review, alreadyChanged), reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
   if (summaryThread?.commentId) await client.updateComment(summaryThread.id, summaryThread.commentId, summary);
   else await client.addSummary(SUMMARY_KEY, summary);
   const { lookups, inputTokens, outputTokens } = investigation;
@@ -122,9 +124,9 @@ function selectComments(comments: readonly ReviewComment[], files: readonly Revi
     .slice(0, limit);
 }
 
-/** Only instructions that the model really got, because it can also make up a file. */
-function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context }: ReviewRequest): ReviewResult['outdated'] {
-  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)];
+/** Only instructions that the model really got, because it can also make up a file. An earlier push may have updated a file already, which the model cannot see. */
+function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context }: ReviewRequest, alreadyChanged: readonly string[]): ReviewResult['outdated'] {
+  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)].filter((source) => !alreadyChanged.includes(source));
   const simplify = (source: string) => source.trim().replace(/^\//, '').toLowerCase();
   return outdated
     .flatMap(({ source, explanation }) => {

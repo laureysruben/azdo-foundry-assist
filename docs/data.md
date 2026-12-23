@@ -12,6 +12,9 @@ The model is a deployment in your own Foundry resource. Its **deployment type** 
 *Standard* in the region, *Data Zone* in the European Union or United States, *Global* anywhere. Check this, and the
 [terms of Microsoft](https://learn.microsoft.com/en-us/azure/ai-foundry/responsible-ai/openai/data-privacy), before you use real data.
 
+The review rules in the project settings go to the pipeline that runs the review. The backend gives them to any build account of the
+organization that asks, so do not write secrets there.
+
 ## What is left out
 
 - Files that `.foundry-review.json` on the target branch excludes, for reviews, code search, wiki search and the profile draft.

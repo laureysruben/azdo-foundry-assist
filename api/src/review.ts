@@ -38,7 +38,7 @@ When you know enough, leave "requests" empty and give your review.
 ${FINDINGS}`,
   finish: `Give your review now, with what you know.\n${FINDINGS}`,
   verify: `The last line of the user message holds findings by another reviewer, numbered from 0. Try to disprove each one with the code you see.
-A finding is correct only when the code shows that the problem really happens, the change causes it or adds it, and it matters. When you doubt it, it is not correct.
+A finding is correct only when the code shows that the problem really happens, the change causes it or adds it, and it matters. Breaking a clear rule of the team matters too, also when it is about style. When you doubt it, it is not correct.
 Return one verdict per finding, with a reason of one sentence.`,
 };
 

@@ -13,7 +13,10 @@ export async function showProjectSettings(root: HTMLElement, client: Pick<AdminC
     load: () => client.getProjectSettings(projectId),
     save: async (settings: ProjectSettings, version) => {
       if (settings.profile) await profileOptions.check(settings.profile);
-      return client.saveProjectSettings(projectId, settings, version);
+      const reply = await client.saveProjectSettings(projectId, settings, version);
+      // A backend from before these rules leaves them out without saying so.
+      if (reply.settings.reviewInstructions !== settings.reviewInstructions) throw new Error('The review rules were not saved, because the backend is too old. Copy them, deploy the newest backend, reload this page and save again.');
+      return reply;
     },
     afterSave: ({ enabled }) => visibility.followProject(projectId, enabled),
     build: async ({ settings, available }) => {
