@@ -5,10 +5,11 @@ import { el, messageOf } from './dom';
 import { FEATURE_NAMES } from './featureNames';
 import { createPeoplePicker } from './peoplePicker';
 import { showSettingsSection } from './settingsSection';
+import type { Visibility } from './visibility';
 
 type ProjectChoice = 'default' | 'on' | 'off';
 
-export async function showOrganizationSettings(root: HTMLElement, client: AdminClient, directory: DirectoryClient): Promise<void> {
+export async function showOrganizationSettings(root: HTMLElement, client: AdminClient, directory: DirectoryClient, visibility: Pick<Visibility, 'followOrganization'>): Promise<void> {
   // Without the list of projects, the other settings can still be changed.
   const loading = directory.getProjects().then((projects) => ({ projects, problem: '' }), (error: unknown) => ({ projects: [] as Project[], problem: messageOf(error) }));
   let found: Awaited<typeof loading> = { projects: [], problem: '' };
@@ -19,6 +20,7 @@ export async function showOrganizationSettings(root: HTMLElement, client: AdminC
       return reply;
     },
     save: client.saveOrganizationSettings,
+    afterSave: ({ projects }) => visibility.followOrganization(projects, found.projects.map(({ id }) => id)),
     build: (reply) => buildForm(reply, found, directory.findPeople),
   });
 }

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "package": "tfx extension create --manifest-globs vss-extension.json --output-path dist-package/"
+    "package": "node package.mjs"
   },
   "dependencies": {
     "@assist/shared": "^0.0.1",

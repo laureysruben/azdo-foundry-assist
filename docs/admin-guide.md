@@ -12,6 +12,7 @@ who uses it.
 | Work items (read and write) | Reading the work item, creating child items and test cases |
 | Code (read and write), Build (read and execute) | Setting up reviews and starting them |
 | Wiki (read), Project and team (read) | Background for answers, list of projects |
+| Feature management (read and write) | Hiding the assistant on work items in projects where it is off |
 | Identity (read) | Choosing people and groups, checking group membership |
 
 ## Set it up
@@ -22,6 +23,10 @@ who uses it.
    may search.
 3. On the same page, set up reviews. Give **Project Build Service** the permission **Contribute to pull requests** first. Start with
    one repository.
+
+Where a project is off, work items do not show the assistant at all. Saving the settings arranges that, so **save the organization
+settings once after updating to 1.0.1**. In lists of work items outside a project, *On by default* decides. If the assistant stays visible or hidden
+where it should not, look at the two *Foundry Assist* switches of the project under your profile > **Preview features**. They only show or hide.
 
 **Without saved settings, everything is on for everyone.** For a pilot, first turn off *On by default*, and turn on the pilot project.
 

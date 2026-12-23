@@ -17,12 +17,13 @@ const client = (overrides: Partial<AdminClient> = {}): AdminClient => ({
   getOrganizationSettings: async () => { throw new Error('Only administrators.'); }, saveOrganizationSettings: vi.fn(), getProjectSettings: vi.fn(), saveProjectSettings: vi.fn(), getReviewSettings: vi.fn(), saveReviewSettings: vi.fn(), draftProfile: vi.fn(), ...overrides,
 });
 const directory = { getProjects: async () => [{ id: 'p1', name: 'Shop' }], getRepositories: async () => [{ id: 'r1', name: 'web' }], findPeople: async () => [] };
+const visibility = { followOrganization: vi.fn() };
 const clickTest = () => root.querySelector('button')!.click();
 const message = () => root.querySelector('[role=status]')!.textContent;
 
 test('shows usage, and does not call a model until asked', async () => {
   const getStatus = vi.fn(async () => status(true));
-  await showSettingsPage(root, 'https://api.test', client({ getStatus }), directory);
+  await showSettingsPage(root, 'https://api.test', client({ getStatus }), directory, visibility);
   expect(root.textContent).toContain('0.0123');
   expect(root.textContent).toContain('No price set');
   const rows = [...root.querySelectorAll('tr')].map((row) => row.textContent);
@@ -34,27 +35,27 @@ test('shows usage, and does not call a model until asked', async () => {
 });
 
 test('still shows usage to people who cannot change settings', async () => {
-  await showSettingsPage(root, 'https://api.test', client(), directory);
+  await showSettingsPage(root, 'https://api.test', client(), directory, visibility);
   expect(root.textContent).toContain('Only administrators.');
   expect(root.textContent).toContain('0.0123');
 });
 
 test('tests the connection', async () => {
-  await showSettingsPage(root, 'https://api.test', client(), directory);
+  await showSettingsPage(root, 'https://api.test', client(), directory, visibility);
   clickTest();
   await vi.waitFor(() => expect(message()).toBe('Everything works.'));
   expect(root.textContent).toContain('our-org');
 });
 
 test('says when a model does not respond', async () => {
-  await showSettingsPage(root, 'https://api.test', client({ getStatus: async () => status(false) }), directory);
+  await showSettingsPage(root, 'https://api.test', client({ getStatus: async () => status(false) }), directory, visibility);
   clickTest();
   await vi.waitFor(() => expect(message()).toMatch(/deployment name/));
 });
 
 test('shows errors in place', async () => {
   const fail = async () => { throw new Error('Not today.'); };
-  await showSettingsPage(root, 'https://api.test', client({ getStatus: fail, getUsage: fail }), directory);
+  await showSettingsPage(root, 'https://api.test', client({ getStatus: fail, getUsage: fail }), directory, visibility);
   expect(root.textContent).toContain('Not today.');
   clickTest();
   await vi.waitFor(() => expect(message()).toBe('Not today.'));
@@ -62,7 +63,7 @@ test('shows errors in place', async () => {
 });
 
 test('says when there is no usage yet', async () => {
-  await showSettingsPage(root, 'https://api.test', client({ getUsage: async () => ({ days: 30, month: { tokens: 0, limit: 5 }, places: [], rows: [], outcomes: [] }) }), directory);
+  await showSettingsPage(root, 'https://api.test', client({ getUsage: async () => ({ days: 30, month: { tokens: 0, limit: 5 }, places: [], rows: [], outcomes: [] }) }), directory, visibility);
   expect(root.textContent).toContain('No requests in the last 30 days');
 });
 

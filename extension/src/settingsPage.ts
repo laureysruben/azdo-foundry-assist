@@ -3,12 +3,13 @@ import type { AdminClient } from './adminClient';
 import type { DirectoryClient } from './directoryClient';
 import { el, messageOf, table } from './dom';
 import { showOrganizationSettings } from './organizationSettings';
+import type { Visibility } from './visibility';
 
 const COST_DIGITS = 4;
 /** From this part of the monthly limit on, the total stands out. */
 const WARNING_SHARE = 0.8;
 
-export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient, directory: DirectoryClient): Promise<void> {
+export async function showSettingsPage(root: HTMLElement, backendUrl: string, client: AdminClient, directory: DirectoryClient, visibility: Pick<Visibility, 'followOrganization'>): Promise<void> {
   const testButton = el('button', { type: 'button' }, 'Test connection');
   const testStatus = el('p', { role: 'status' });
   const testResult = el('div');
@@ -53,7 +54,7 @@ export async function showSettingsPage(root: HTMLElement, backendUrl: string, cl
       usage.replaceChildren(el('p', {}, messageOf(error)));
     }
   };
-  await Promise.all([showOrganizationSettings(settings, client, directory), showUsage()]);
+  await Promise.all([showOrganizationSettings(settings, client, directory, visibility), showUsage()]);
 }
 
 function describeStatus({ organization, models }: StatusResponse): HTMLElement {

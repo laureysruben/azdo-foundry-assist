@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Foundry Assist (preview)",
   "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,
@@ -22,7 +22,8 @@
     "vso.project",
     "vso.code_write",
     "vso.build_execute",
-    "vso.wiki"
+    "vso.wiki",
+    "vso.features_write"
   ],
   "files": [
     {
@@ -45,6 +46,55 @@
         "name": "AI assistant",
         "uri": "dist/summary.html",
         "height": 220
+      },
+      "constraints": [
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.available-in-project"
+          }
+        },
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.used-in-project"
+          }
+        }
+      ]
+    },
+    {
+      "id": "available-in-project",
+      "type": "ms.vss-web.feature",
+      "description": "Follows the organization settings of Foundry Assist. Change it there: this only shows or hides the assistant.",
+      "targets": [
+        "ms.vss-web.managed-features"
+      ],
+      "properties": {
+        "name": "Foundry Assist on work items (organization)",
+        "userConfigurable": false,
+        "hostConfigurable": true,
+        "hostScopes": [
+          "project",
+          null
+        ],
+        "defaultState": true
+      }
+    },
+    {
+      "id": "used-in-project",
+      "type": "ms.vss-web.feature",
+      "description": "Follows the project settings of Foundry Assist. Change it there: this only shows or hides the assistant.",
+      "targets": [
+        "ms.vss-web.managed-features"
+      ],
+      "properties": {
+        "name": "Foundry Assist on work items (project)",
+        "userConfigurable": false,
+        "hostConfigurable": true,
+        "hostScopes": [
+          "project"
+        ],
+        "defaultState": true
       }
     },
     {

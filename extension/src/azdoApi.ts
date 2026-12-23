@@ -27,7 +27,7 @@ export const rootOf = (organization: string): string => `https://dev.azure.com/$
 export function createAzdoApi({ organization, getToken, fetchFn = fetch }: AzdoOptions): CallAzdo {
   return async (path, schema, { method = 'GET', query = {}, body, contentType = 'application/json' } = {}) => {
     const authorization = `Bearer ${await getToken()}`;
-    const response = await fetchFn(`${rootOf(organization)}/${path}?${new URLSearchParams({ ...query, 'api-version': API_VERSION })}`, {
+    const response = await fetchFn(`${rootOf(organization)}/${path}?${new URLSearchParams({ 'api-version': API_VERSION, ...query })}`, {
       method,
       headers: { accept: 'application/json', authorization, ...(body === undefined ? {} : { 'content-type': contentType }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
