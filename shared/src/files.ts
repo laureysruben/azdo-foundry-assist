@@ -11,8 +11,13 @@ const ALWAYS_EXCLUDED = [
 export type IsExcluded = (path: string) => boolean;
 
 export function createExclusions(rules: Pick<ReviewRules, 'exclude'>): IsExcluded {
+  return createMatcher([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)]);
+}
+
+/** Takes patterns and paths with or without a leading slash. */
+export function createMatcher(patterns: readonly string[]): (path: string) => boolean {
   // The same letter with an accent can be written in two ways.
-  const matches = picomatch([...ALWAYS_EXCLUDED, ...rules.exclude.flatMap(toPatterns)].map((pattern) => pattern.normalize()), { dot: true, nocase: true });
+  const matches = picomatch(patterns.map((pattern) => pattern.replace(/^\//, '').normalize()), { dot: true, nocase: true });
   return (path) => matches(path.replace(/^\//, '').normalize());
 }
 

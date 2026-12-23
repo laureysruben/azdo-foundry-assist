@@ -1,4 +1,4 @@
-import { FEATURES, type ProjectSettings } from '@assist/shared';
+import { FEATURES, MAX_INSTRUCTIONS_LENGTH, type ProjectSettings } from '@assist/shared';
 import type { AdminClient } from './adminClient';
 import { el } from './dom';
 import { FEATURE_NAMES } from './featureNames';
@@ -19,6 +19,7 @@ export async function showProjectSettings(root: HTMLElement, client: Pick<AdminC
     build: async ({ settings, available }) => {
       const profile = await buildProfileForm(settings, profileOptions);
       const enabled = el('input', { type: 'checkbox', checked: settings.enabled });
+      const rules = el('textarea', { rows: 8, value: settings.reviewInstructions, maxLength: MAX_INSTRUCTIONS_LENGTH, ariaLabel: 'Review rules for all repositories', placeholder: 'Money is always in cents.' });
       const features = FEATURES.map((feature) => ({
         feature,
         box: el('input', { type: 'checkbox', checked: !settings.disabledFeatures.includes(feature) }),
@@ -31,8 +32,11 @@ export async function showProjectSettings(root: HTMLElement, client: Pick<AdminC
           el('h2', {}, 'Features'),
           ...features.map(({ feature, box, note }) => el('label', { className: 'field' }, box, ` ${FEATURE_NAMES[feature]}${note}`)),
           ...profile.elements,
+          el('h2', {}, 'Review rules for all repositories'),
+          el('p', {}, 'Reviews in every repository of this project follow these. Put rules for one repository, such as one with only SQL, under "instructions" in the file .foundry-review.json there. Those win where they contradict these. Do not write secrets here.'),
+          rules,
         ],
-        read: () => ({ ...profile.read(), enabled: enabled.checked, disabledFeatures: features.filter(({ box }) => !box.checked).map(({ feature }) => feature) }),
+        read: () => ({ ...profile.read(), enabled: enabled.checked, disabledFeatures: features.filter(({ box }) => !box.checked).map(({ feature }) => feature), reviewInstructions: rules.value.trim() }),
       };
     },
   });

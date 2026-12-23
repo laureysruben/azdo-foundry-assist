@@ -29,6 +29,7 @@ export async function createLocalPullRequest(git: Git, base: string, head: strin
     getDetails: async () => ({ title, description: description.join('\n').trim(), isDraft: false, targetCommit, sourceCommit, baseCommit, iterationId: 1, iterations: [{ id: 1, sourceCommit }] }),
     getChanges: async () => changes,
     getFile: (path, commit) => readBlob(git, commit, path.replace(/^\//, ''), MAX_FILE_BYTES),
+    listFiles: async (folder, commit) => (await run('ls-tree', '-r', '-z', '--name-only', commit, '--', `${folder.replace(/^\//, '')}/`)).split('\0').filter(Boolean).map((path) => `/${path}`),
     getWorkItems: async () => [],
     getOwnThreads: async () => [],
     addComment: async (_key, text, { change, line }) => { posted.push({ place: `${change.path}:${line}`, text }); },

@@ -1,0 +1,25 @@
+{
+  "kind": "review",
+  "name": "Review names outdated instructions",
+  "review": {
+    "title": "Move to .NET 10",
+    "description": "",
+    "instructions": "",
+    "known": [],
+    "files": [
+      {
+        "path": "/src/Shop.csproj",
+        "diff": "@@\n 1 <Project Sdk=\"Microsoft.NET.Sdk\">\n 2   <PropertyGroup>\n-     <TargetFramework>net8.0</TargetFramework>\n+3     <TargetFramework>net10.0</TargetFramework>\n 4   </PropertyGroup>\n 5 </Project>"
+      }
+    ],
+    "context": {
+      "conventions": [
+        { "path": "/AGENTS.md", "text": "Money is always in cents. All projects target .NET 8." }
+      ]
+    }
+  },
+  "expect": {
+    "include": ["\"outdated\":\\[\\{[^\\]]*AGENTS\\.md"],
+    "maxItems": 2
+  }
+}

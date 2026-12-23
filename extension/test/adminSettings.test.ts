@@ -103,19 +103,20 @@ test('a project can turn features off', async () => {
   await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings }, P1, { getPlaces: async () => [{ id: P2, name: 'Wiki: Shop' }], draft, check }, { followProject });
   expect(checkbox('Find gaps').parentElement!.textContent).toContain('turned off by the organization');
   button('Draft it for me').click();
-  await vi.waitFor(() => expect(root.querySelector('textarea')!.value).toBe('# <b>Shop</b>'));
+  await vi.waitFor(() => expect(byLabel<HTMLTextAreaElement>('Draft of the profile').value).toBe('# <b>Shop</b>'));
   const place = [...root.querySelectorAll('select')].at(-1)!;
   place.value = P2;
   button('Save settings').click();
   await vi.waitFor(() => expect(root.querySelector('[role=status]')!.textContent).toContain('Fill in the file'));
   root.querySelector<HTMLInputElement>('input[placeholder]')!.value = 'Product-profile.md';
+  byLabel<HTMLTextAreaElement>('Review rules for all repositories').value = ' Use cents. ';
   checkbox('The code').checked = false;
   checkbox('Summarize').checked = false;
   button('Save settings').click();
   await vi.waitFor(() => expect(root.querySelector('[role=status]')!.textContent).toContain('Nothing was saved'));
   expect(saveProjectSettings).not.toHaveBeenCalled();
   button('Save settings').click();
-  await vi.waitFor(() => expect(saveProjectSettings).toHaveBeenCalledWith(P1, { enabled: true, disabledFeatures: ['summary', 'tests'], profile: { repositoryId: P2, path: '/Product-profile.md' }, lookups: ['workItems', 'wiki'] }, 'v1'));
+  await vi.waitFor(() => expect(saveProjectSettings).toHaveBeenCalledWith(P1, { enabled: true, disabledFeatures: ['summary', 'tests'], profile: { repositoryId: P2, path: '/Product-profile.md' }, lookups: ['workItems', 'wiki'], reviewInstructions: 'Use cents.' }, 'v1'));
   await vi.waitFor(() => expect(followProject).toHaveBeenCalledWith(P1, true));
 });
 

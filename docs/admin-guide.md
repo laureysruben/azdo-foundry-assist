@@ -21,7 +21,8 @@ who uses it.
    models and limits. Set `MODEL_PRICES` on the Function App to see costs.
 2. **Project settings > Extensions > Foundry Assist** (project administrators): choose the product profile and where the model
    may search.
-3. On the same page, set up reviews. Give **Project Build Service** the permission **Contribute to pull requests** first. Start with
+3. On the same page, write the [review rules](../README.md#rules-for-reviews) that count for all repositories, and save.
+4. On the same page, set up reviews. Give **Project Build Service** the permission **Contribute to pull requests** first. Start with
    one repository.
 
 Where a project is off, work items and pull requests do not show the assistant at all. The settings pages stay. Saving the settings arranges that, so after updating to 1.0.1 or later
@@ -52,7 +53,8 @@ Going from 0.4 or later straight to the newest version is fine.
 1. Note the installed version, and keep its `.vsix` file and the commit it was built from.
 2. Upload the new extension.
 3. Approve the new permissions under **Organization settings > Extensions**. Until then the old version stays active.
-4. Check that the new version is active. Then deploy the backend. In between, some features do not work.
+4. Check that the new version is active. Then deploy the backend, also for a small update. In between, some features do not work, and reviews can end
+   with a warning.
 5. Reload open Azure DevOps tabs before you change settings. An old tab does not know the new settings.
 6. Coming from a version before 1.0.1, save the organization settings once, and the settings of each project that turned the assistant off itself.
    Until then it stays visible there.
@@ -67,12 +69,12 @@ monthly limit. If that is a problem, stop everything (below) instead of going ba
 
 Azure DevOps does not install a lower version number, for the extension and for the review task. So:
 
-1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one, for example from `1.0.2` to `1.0.3`.
+1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one, for example from `1.0.3` to `1.0.4`.
 2. For a commit before 1.0, also change `version: { Major, Minor, Patch }` in `extension/build.mjs` to
    `version: { Major: 0, Minor: Major * 100 + Minor, Patch }`. Otherwise pipelines that use `FoundryReview@0` do not get this task.
 3. Build, package and upload the extension, then deploy the backend from the same commit.
 
-To go forward again, raise the version once more, for example to `1.0.4`. An older backend ignores settings it does not know, and saving
+To go forward again, raise the version once more, for example to `1.0.5`. An older backend ignores settings it does not know, and saving
 settings with it removes them, so change nothing in between.
 
 **To stop everything at once**, turn off *On by default* and set projects to *Default* in the organization settings, or stop the Function App. Reviews then

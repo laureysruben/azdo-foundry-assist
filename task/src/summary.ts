@@ -7,6 +7,7 @@ const COVERED: Readonly<Record<ReviewResult['criteria'][number]['covered'], stri
 
 interface SummaryOptions {
   readonly investigation: Investigation;
+  readonly outdated: ReviewResult['outdated'];
   readonly reviewed: number;
   readonly skipped: readonly string[];
   readonly added: number;
@@ -20,7 +21,7 @@ export const toMarker = (commit: string): string => `Reviewed commit ${commit.sl
 /** The commit of the last finished review. */
 export const readMarker = (summary: string): string | null => /Reviewed commit ([0-9a-z]{1,12})\s*$/.exec(summary)?.[1] ?? null;
 
-export function describeReview({ investigation, reviewed, skipped, added, hasCode, isFollowUp, marker }: SummaryOptions): string {
+export function describeReview({ investigation, outdated, reviewed, skipped, added, hasCode, isFollowUp, marker }: SummaryOptions): string {
   const { result, lookups, inputTokens, outputTokens, stoppedEarly } = investigation;
   const listed = skipped.slice(0, MAX_LISTED_FILES).map((path) => `- ${asCode(path)}`);
   const more = skipped.length > MAX_LISTED_FILES ? [`- and ${skipped.length - MAX_LISTED_FILES} more`] : [];
@@ -29,6 +30,7 @@ export function describeReview({ investigation, reviewed, skipped, added, hasCod
     '**AI review**',
     defuse(result.summary),
     ...(criteria.length > 0 ? [`Acceptance criteria:\n${criteria.join('\n')}`] : []),
+    ...(outdated.length > 0 ? [`Instructions that this change can make out of date:\n${outdated.map(({ source, explanation }) => `- ${asCode(source)}: ${oneLine(explanation)}`).join('\n')}`] : []),
     `${reviewed} files reviewed${isFollowUp ? ' that changed since the last review' : ''}, ${added} new comments. AI-generated: check before relying on it.`,
     ...(hasCode ? [] : ['Only the changed lines were reviewed, because the code of this pull request is not checked out.']),
     ...(stoppedEarly ? ['The review reached its limit, so it did not look at everything it wanted to.'] : []),

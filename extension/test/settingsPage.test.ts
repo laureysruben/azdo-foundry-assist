@@ -77,7 +77,7 @@ test('the client sends the token and checks replies', async () => {
   await expect(make(reply({}, { status: 429 })).getStatus()).rejects.toThrow(/limit/);
   await expect(make(reply({ wrong: true })).getStatus()).rejects.toThrow(/up to date/);
   const settings = reply({ settings: {}, version: 'v2', history: [], available: ['summary'] });
-  const next = { enabled: false, disabledFeatures: [], profile: null, lookups: [] };
+  const next = { enabled: false, disabledFeatures: [], profile: null, lookups: [], reviewInstructions: '' };
   expect((await make(settings).saveProjectSettings('p1', next, 'v1')).version).toBe('v2');
   expect(String(settings.mock.calls[0]![0])).toBe('https://api.test/api/settings?project=p1');
   expect(settings.mock.calls[0]![1]?.method).toBe('PUT');

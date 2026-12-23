@@ -20,7 +20,11 @@ export const MAX_REQUESTS_PER_STEP = 5;
 export const MAX_LOOKUP_LENGTH = 12_000;
 /** All lookups of one review together. */
 export const MAX_LOOKUPS_LENGTH = 150_000;
-const MAX_INSTRUCTIONS_LENGTH = 5_000;
+export const MAX_INSTRUCTIONS_LENGTH = 5_000;
+/** Files of the team that go along with a review. */
+export const MAX_CONVENTIONS = 20;
+/** How a review names the rules from the project settings. Other rules have a file. */
+export const GENERAL_RULES = 'general rules';
 const MAX_KNOWN_COMMENTS = 100;
 /** Repositories that one review can look into. */
 export const MAX_REPOSITORIES = 20;
@@ -33,7 +37,7 @@ const contextSchema = z.object({
   /** The repositories the model can look into. The first one holds the pull request. */
   repositories: z.array(z.object({ name: z.string().max(256), folders: z.string().max(6_000) })).max(MAX_REPOSITORIES).default([]),
   /** Files that say how the team works, from the target branch. */
-  conventions: z.array(z.object({ path, text: z.string().max(8_000) })).max(5).default([]),
+  conventions: z.array(z.object({ path, text: z.string().max(8_000) })).max(MAX_CONVENTIONS).default([]),
   workItems: z
     .array(z.object({ id: z.number(), type: z.string().max(128), title: z.string().max(1_000), description: z.string().max(4_000), acceptanceCriteria: z.string().max(4_000) }))
     .max(5)
@@ -45,6 +49,9 @@ export const reviewRequestSchema = z
   .object({
     title: z.string().max(1_000),
     description: z.string().max(10_000),
+    /** For every repository in the project. */
+    generalInstructions: z.string().max(MAX_INSTRUCTIONS_LENGTH).default(''),
+    /** Only for this repository. These win. */
     instructions: z.string().max(MAX_INSTRUCTIONS_LENGTH),
     files: z.array(z.object({ path, diff: z.string() })).min(1).max(MAX_REVIEW_FILES),
     /** What earlier runs already said, so the model does not repeat it in other words. */
@@ -72,6 +79,8 @@ export const reviewResultSchema = z.object({
   comments: z.array(commentSchema),
   /** The acceptance criteria of the linked work items. */
   criteria: z.array(z.object({ criterion: z.string(), covered: z.enum(COVERAGE), explanation: z.string() })),
+  /** Rules or instructions that the change makes out of date. The source is a path, or the general rules. */
+  outdated: z.array(z.object({ source: z.string(), explanation: z.string() })),
 });
 export type ReviewResult = z.infer<typeof reviewResultSchema>;
 

@@ -92,6 +92,8 @@ describe('settings store', () => {
     const people = Array.from({ length: 40 }, (_, i) => ({ ...group, id: String(i), name: `Someone with a long name ${i}` }));
     expect(describeChanges({ access: people }, { access: [...people.slice(1), group] })).toEqual(['access: added Team; removed Someone with a long name 0']);
     expect(describeChanges({ access: [group] }, { access: [{ ...group, id: 'y' }] })).toEqual(['access: added Team; removed Team']);
+    expect(describeChanges({ rules: '' }, { rules: 'x\ny' })).toEqual(['rules: changed']);
+    expect(describeChanges({ rules: 'x'.repeat(200) }, { rules: '' })).toEqual(['rules: changed']);
     const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [i, true]));
     expect(describeChanges({}, many)).toHaveLength(51);
   });
@@ -182,7 +184,7 @@ test('tells a pipeline how to review, or refuses', async () => {
   const ask = async (planReview: Parameters<typeof createReviewPlanHandler>[0]['policy']['planReview'], query = `?project=${PROJECT}&repository=${PROJECT}`) =>
     createReviewPlanHandler({ verifyCaller: async () => ({ ok: true, userId: 'u', name: '', descriptor: 'd' }), policy: { featuresFor: vi.fn(), planReview }, log: vi.fn() })(
       new Request(`http://x/api/review/plan${query}`, { headers: { authorization: 'Bearer t' } }));
-  expect((await ask(async () => ({ ok: true, mode: 'every', linked: [] }))).jsonBody).toEqual({ mode: 'every', linked: [] });
+  expect((await ask(async () => ({ ok: true, mode: 'every', linked: [], instructions: 'Use cents.' }))).jsonBody).toEqual({ mode: 'every', linked: [], instructions: 'Use cents.' });
   expect((await ask(async () => ({ ok: false, reason: 'turned off' }))).status).toBe(403);
   expect((await ask(async () => ({ ok: false, reason: 'not a pipeline' }))).jsonBody).toEqual({ message: expect.stringContaining('(d) as a pipeline') });
   expect((await ask(async () => { throw new Error('down'); })).status).toBe(503);

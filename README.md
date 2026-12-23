@@ -250,14 +250,14 @@ steps:
   - task: FoundryReview@0
 ```
 
-The model sees the changed lines, the linked work items, and `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and
-`README.md` from the target branch. It can also list folders, search and read files in the checked-out code, to find
+The model sees the changed lines, the linked work items, and what your team wrote down about how it works (see
+[Rules for reviews](#rules-for-reviews)). It can also list folders, search and read files in the checked-out code, to find
 for example callers that the change breaks. It then checks its own findings a second time and drops the ones it
 cannot prove. With `checkout: none` it reviews only the changed lines.
 
 The task comments on at most 10 lines per run and keeps one summary up to date, with the acceptance criteria that are
 covered and the tokens used. It does not repeat its comments, skips drafts, and never fails the build. After a new push it
-reviews only the files that changed since its last review. Optional settings go in `.foundry-review.json` in the
+reviews only the files that changed since its last review. Settings for one repository go in `.foundry-review.json` in the
 root of the **target** branch. A change to it therefore only counts after it is merged:
 
 ```json
@@ -276,6 +276,24 @@ any pipeline. They can then read every repository that the build account can rea
 before the merge, add yourself under **Automatically included reviewers** in the branch policy, for the path `/foundry-review.yml`.
 That does not stop the run itself, so only link repositories that everyone who can push here may read.
 Reviews cannot be started from the menu for a pull request from a fork.
+
+### Rules for reviews
+
+| Where | For |
+|---|---|
+| **Project settings > Foundry Assist > Review rules for all repositories** | General rules, for every repository in the project |
+| `instructions` in `.foundry-review.json` | Rules for one repository, such as one with only SQL. These win where they contradict the general rules |
+| `AGENTS.md`, `CLAUDE.md` | How the team works. Also read in the folders of the changed files, for those folders |
+| `.github/copilot-instructions.md` | The same, for the whole repository |
+| `.github/instructions/*.instructions.md` | Only when `applyTo` matches a changed file |
+| `CONTRIBUTING.md`, `README.md` | Background |
+
+The model treats the first two as rules, and the files as background: it can report clear violations of them. All files come from the
+**target** branch. It gets at most 6,000 characters of each file and 30,000 of all files together, from the top of this table down. It does not
+follow links in a file to other files.
+
+When a change makes a rule or file out of date, the summary says so. Nothing changes by itself: update the text yourself, preferably in the same
+pull request.
 
 ### Other repositories
 

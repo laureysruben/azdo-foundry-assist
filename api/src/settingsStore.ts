@@ -12,6 +12,7 @@ const AFTER_HISTORY = 'history.'; // the first key after everything that starts 
 const SHOWN_CHANGES = 10;
 const MAX_CHANGE_LINES = 50;
 const MAX_CHANGE_LENGTH = 300;
+const MAX_VALUE_LENGTH = 120;
 /** A table property holds at most 32,768 characters, so longer settings are split over part0, part1 and so on. */
 const PART_LENGTH = 30_000;
 
@@ -124,7 +125,8 @@ export function describeChanges(before: unknown, after: unknown): string[] {
 /** Null when nothing changed. Lists name only what was added and removed. */
 function describeChange(before: unknown, after: unknown): string | null {
   if (!Array.isArray(before) || !Array.isArray(after)) {
-    return JSON.stringify(before) === JSON.stringify(after) ? null : `${describeValue(before)} → ${describeValue(after)}`;
+    if (JSON.stringify(before) === JSON.stringify(after)) return null;
+    return [before, after].some(isLongText) ? 'changed' : `${describeValue(before)} → ${describeValue(after)}`;
   }
   const missingFrom = (others: readonly unknown[], entries: readonly unknown[]) => {
     const ids = new Set(others.map(idOf));
@@ -139,9 +141,12 @@ function flatten(value: unknown, path = ''): [string, unknown][] {
   return Object.entries(value).flatMap(([key, child]) => flatten(child, path ? `${path}.${key}` : key));
 }
 
+const isLongText = (value: unknown): boolean => typeof value === 'string' && (value.length > MAX_VALUE_LENGTH || value.includes('\n'));
+
 function describeValue(value: unknown): string {
   if (Array.isArray(value)) return value.map(nameOf).join(', ') || 'nobody';
   if (value === undefined) return 'not set';
+  if (value === '') return 'empty';
   return value === null ? 'default' : String(value);
 }
 

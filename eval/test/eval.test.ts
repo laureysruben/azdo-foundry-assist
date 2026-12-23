@@ -15,11 +15,11 @@ test('all examples are valid cases', () => {
 });
 
 test('passes a good answer and counts tokens', async () => {
-  expect(await runCase(example('review-bug'), answers({ summary: 's', criteria: [], comments: [comment(11)] }))).toMatchObject({ problems: [], inputTokens: 3, outputTokens: 2 });
+  expect(await runCase(example('review-bug'), answers({ summary: 's', criteria: [], outdated: [], comments: [comment(11)] }))).toMatchObject({ problems: [], inputTokens: 3, outputTokens: 2 });
 });
 
 test('names every problem of a bad answer', async () => {
-  const bad = await runCase(example('review-bug'), answers({ summary: 's', criteria: [], comments: [{ ...comment(40), message: 'x' }, comment(41), comment(42)] }));
+  const bad = await runCase(example('review-bug'), answers({ summary: 's', criteria: [], outdated: [], comments: [{ ...comment(40), message: 'x' }, comment(41), comment(42)] }));
   expect(bad.problems).toEqual(['3 items, expected at most 2', 'No comment on /src/customers.ts:11']);
   const dutch = await runCase(example('language'), answers({ criteria: ['The user gets a link'] }));
   expect(dutch.problems).toEqual(['Does not mention: 30 minuten', 'Should not mention: the user', '1 items, expected at least 2']);

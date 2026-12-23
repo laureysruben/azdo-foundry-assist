@@ -36,7 +36,7 @@ async function run(): Promise<void> {
   await reviewPullRequest({
     client,
     ask,
-    getPlan: async () => ({ mode: 'request', linked: [] }),
+    getPlan: async () => ({ mode: 'request', linked: [], instructions: '' }),
     findRepositories: async (isExcluded) => (isDiffOnly ? [] : Promise.all([openRepository(basename(directory), directory, isExcluded, sourceCommit), ...linked.map((other) => openRepository(basename(other), other, null))])),
     isRequested: true,
     log: console.log,

@@ -55,12 +55,12 @@ export function createPolicy({ store, directory, config }: PolicyOptions) {
   return {
     authorize,
     async planReview(caller: Caller, projectId: string, repositoryId: string): Promise<({ readonly ok: true } & ReviewPlan) | Extract<Decision, { ok: false }>> {
-      const [decision, { settings }] = await Promise.all([authorize(caller, 'review', projectId, repositoryId), store.getReviews(projectId)]);
+      const [decision, { settings }, project] = await Promise.all([authorize(caller, 'review', projectId, repositoryId), store.getReviews(projectId), store.getProject(projectId)]);
       if (!decision.ok) return decision;
       const linked = getLinked(settings, repositoryId);
       // Code of a project where the assistant is off must not reach the model.
       const isAllowed = await Promise.all(linked.map(async (link) => isEnabled(...(await readBoth(link.projectId)), link.projectId, 'review')));
-      return { ok: true, mode: getReviewMode(settings, repositoryId), linked: linked.filter((_link, index) => isAllowed[index]).map(({ id, name }) => ({ id, name })) };
+      return { ok: true, mode: getReviewMode(settings, repositoryId), linked: linked.filter((_link, index) => isAllowed[index]).map(({ id, name }) => ({ id, name })), instructions: project.settings.reviewInstructions };
     },
     /** What this person can use in the project. "Review" means that they can start one, which their own Azure DevOps permissions decide. */
     async featuresFor(caller: Caller, projectId: string, repositoryId?: string): Promise<Feature[]> {

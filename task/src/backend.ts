@@ -3,7 +3,9 @@ import { z } from 'zod';
 import type { Environment } from './environment';
 
 const TIMEOUT_MS = 180_000;
+const OLD_BACKEND = 'The backend and this task do not match. Deploy the newest backend.';
 const STATUS_MESSAGES: Readonly<Record<number, string>> = {
+  400: OLD_BACKEND,
   401: 'The backend did not accept the identity of this build.',
   404: 'The backend does not know this feature yet. Update it first.',
   502: 'The AI service could not answer. Its number of tokens per minute can be too low.',
@@ -47,7 +49,9 @@ export function createReviewClient(backendUrl: string, { token, projectId, repos
       return reviewPlanSchema.parse(await send(`/api/review/plan?${query}`));
     },
     async ask<M extends ReviewMode>(mode: M, question: Question) {
-      return reviewStepReplySchema(mode).parse(await send('/api/review/step', { ...question, mode, projectId, repositoryId })) as ReviewReply<M>;
+      const reply = reviewStepReplySchema(mode).safeParse(await send('/api/review/step', { ...question, mode, projectId, repositoryId }));
+      if (!reply.success) throw new Error(OLD_BACKEND, { cause: reply.error });
+      return reply.data as ReviewReply<M>;
     },
   };
 }

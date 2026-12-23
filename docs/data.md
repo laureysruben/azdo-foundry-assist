@@ -5,7 +5,7 @@
 | Feature | Data |
 |---|---|
 | Work items | Type, title, description, steps and criteria of the open work item. The product profile. Titles and states of parent, sibling, child and linked items in the same project, with the description of the parent and linked ones. Results of searches in work items, wiki and code of the project |
-| Reviews | Changed lines, title and description of the pull request, linked work items of the same project, team conventions, folder names, and the files and search results that the model asks for, also from linked repositories |
+| Reviews | Changed lines, title and description of the pull request, linked work items of the same project, the review rules, team files such as `AGENTS.md`, `CLAUDE.md` and Copilot instructions, folder names, and the files and search results that the model asks for, also from linked repositories |
 | Draft of the profile | README files, up to 15 wiki pages and 40 recent work items of the project |
 
 The model is a deployment in your own Foundry resource. Its **deployment type** decides where Microsoft processes the data:

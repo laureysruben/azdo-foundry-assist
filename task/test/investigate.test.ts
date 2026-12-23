@@ -3,10 +3,10 @@ import { expect, test, vi } from 'vitest';
 import type { AskReview } from '../src/backend';
 import { investigate } from '../src/investigate';
 
-const review: ReviewRequest = { title: 't', description: '', instructions: '', files: [{ path: '/a', diff: '' }], known: [], earlier: null, context: { repositories: [], conventions: [], workItems: [] } };
+const review: ReviewRequest = { title: 't', description: '', instructions: '', generalInstructions: '', files: [{ path: '/a', diff: '' }], known: [], earlier: null, context: { repositories: [], conventions: [], workItems: [] } };
 const lookup: Lookup = { tool: 'search', repository: '', path: '', query: 'x', startLine: 0, endLine: 0 };
 const finding = (message: string) => ({ path: '/a', line: 1, severity: 'high' as const, message, evidence: [] });
-const result = (comments: ReviewResult['comments'] = []): ReviewResult => ({ summary: 'S', comments, criteria: [] });
+const result = (comments: ReviewResult['comments'] = []): ReviewResult => ({ summary: 'S', comments, criteria: [], outdated: [] });
 const usage = { inputTokens: 100, outputTokens: 10 };
 
 function model(answers: Partial<Record<'investigate' | 'finish' | 'verify', unknown[]>>) {

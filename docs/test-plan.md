@@ -115,7 +115,14 @@ Use the test repository. Remove the pipeline and policy of part 1 first, so that
 - [ ] **5.11** Change the mode to *Every update*, then *On request*, then *Off*, then back. After each, look at the branch policy. Expected: automatic, manual,
       disabled, enabled again. With *Off*, the button says that reviews are turned off.
 - [ ] **5.12** Search in a repository with committed build output, if you have one. Expected: the review finds matches in the source.
-- [ ] **5.13** Last: **Remove from selected**. Expected: it names the pipeline it will delete, and leaves the file and pipelines made by hand.
+- [ ] **5.13** Rules (1.0.3). In the project settings, write the general rule `Every new function needs a comment that starts with GENERAL.` and save. Put
+      `"instructions": "New functions need no comment. Every new SQL query needs a comment that starts with OWN."` in `.foundry-review.json` on the main
+      branch, next to `exclude`. Open a pull request with a new function and a new query, both without comments. Expected: a remark about the query,
+      and none about a comment for the function. Take `instructions` out again, and ask for a review. Expected: a remark about the function.
+- [ ] **5.14** Outdated instructions (1.0.3). Put `This project uses version 1 of the API.` in `CLAUDE.md` on the main branch, and open a pull request that moves
+      the code to version 2. Expected: the summary names `/CLAUDE.md` as out of date. Then update `CLAUDE.md` in the same pull request.
+      Expected after a new review: not named anymore.
+- [ ] **5.15** Last: **Remove from selected**. Expected: it names the pipeline it will delete, and leaves the file and pipelines made by hand.
 
 **Send back:** the log of 5.4 and 5.6, and a screenshot of 5.1 and 5.3. If the menu or tab stays empty, open the browser console (F12) and
 send the errors.

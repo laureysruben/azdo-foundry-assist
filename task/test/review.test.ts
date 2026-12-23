@@ -36,6 +36,11 @@ function fakeAzureDevOps(initial: Partial<World> = {}) {
     }
     if (path.endsWith('/items')) {
       const commit = url.searchParams.get('versionDescriptor.version')!;
+      const folder = url.searchParams.get('scopePath');
+      if (folder !== null) {
+        const inside = Object.keys(commit === 'target' ? world.target : world.source).filter((name) => name.startsWith(`${folder}/`));
+        return inside.length === 0 ? json({}, 404) : json({ value: [{ path: folder, isFolder: true }, ...inside.map((name) => ({ path: name }))] });
+      }
       world.commits.push(`${commit}:${url.searchParams.get('path')}`);
       const files = commit === 'target' ? world.target : commit === 'base' ? world.base : world.source;
       const content = files[url.searchParams.get('path')!];
@@ -59,7 +64,7 @@ function fakeAzureDevOps(initial: Partial<World> = {}) {
 }
 
 const edit = (path: string, extra: object = {}) => ({ changeTrackingId: 3, changeType: 'edit', item: { path }, ...extra });
-const answer = (comments: ReviewResult['comments'], summary = 'Changes a.') => vi.fn(async (_request: ReviewRequest): Promise<ReviewResult> => ({ summary, comments, criteria: [] }));
+const answer = (comments: ReviewResult['comments'], summary = 'Changes a.') => vi.fn(async (_request: ReviewRequest): Promise<ReviewResult> => ({ summary, comments, criteria: [], outdated: [] }));
 const comment = (line: number, message = 'Broken', path = '/src/a.ts', severity: 'high' | 'low' = 'high') => ({ path, line, severity, message, evidence: [] as string[] });
 type Answer = (request: ReviewRequest) => Promise<ReviewResult>;
 /** A model that answers at once, and confirms all its findings. */
@@ -67,8 +72,8 @@ const asModel = (answerReview: Answer) => (async (mode, { review, findings }) =>
   result: mode === 'verify' ? { verdicts: findings.map((_, finding) => ({ finding, correct: true, reason: '' })) } : { ...(await answerReview(review)), requests: [] },
   usage: { inputTokens: 1_000, outputTokens: 100 },
 })) as AskReview;
-const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; mode?: AutoReview; repositories?: Repository[]; linked?: { id: string; name: string }[]; startCommit?: string; log?: (message: string) => void } = {}) =>
-  reviewPullRequest({ client, getPlan: async () => ({ mode: options.mode ?? 'every', linked: options.linked ?? [] }), ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], startCommit: options.startCommit, isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
+const run = (client: PullRequestClient, answerReview: Answer, options: { isRequested?: boolean; mode?: AutoReview; repositories?: Repository[]; linked?: { id: string; name: string }[]; startCommit?: string; instructions?: string; log?: (message: string) => void } = {}) =>
+  reviewPullRequest({ client, getPlan: async () => ({ mode: options.mode ?? 'every', linked: options.linked ?? [], instructions: options.instructions ?? '' }), ask: asModel(answerReview), findRepositories: async () => options.repositories ?? [], startCommit: options.startCommit, isRequested: options.isRequested ?? false, log: options.log ?? vi.fn() });
 const inline = (world: World) => world.threads.filter((t) => t.threadContext);
 const a = { base: { '/src/a.ts': 'one\ntwo\nthree' }, source: { '/src/a.ts': 'one\nTWO\nthree' }, changes: [edit('/src/a.ts')] };
 
@@ -171,6 +176,65 @@ describe('reviewing a pull request', () => {
     });
   });
 
+  test('reads instruction files for the changed folders and file types, from the target branch', async () => {
+    const target = {
+      '/README.md': 'About', '/CLAUDE.md': 'Same', '/AGENTS.md': 'Same', '/.github/copilot-instructions.md': 'Copilot', '/src/CLAUDE.md': 'In src', '/other/CLAUDE.md': 'Not for this change',
+      '/.github/instructions/ts.instructions.md': '---\napplyTo: "**/*.{ts,tsx},**/*.js"\n---\nTypes', '/.github/instructions/sql.instructions.md': '---\napplyTo: "**/*.sql"\n---\nTables', '/.github/instructions/loose.instructions.md': 'Without a pattern',
+    };
+    const { client } = fakeAzureDevOps({ ...a, target });
+    const askForReview = answer([]);
+    await run(client, askForReview);
+    expect(askForReview.mock.calls[0]![0].context.conventions.map(({ path }) => path)).toEqual(['/AGENTS.md', '/.github/copilot-instructions.md', '/src/CLAUDE.md', '/.github/instructions/ts.instructions.md', '/README.md']);
+  });
+
+  test('never reads instruction files that are excluded', async () => {
+    const target = { '/.foundry-review.json': '{"exclude":["src/CLAUDE.md",".github/**"]}', '/src/CLAUDE.md': 'x', '/.github/copilot-instructions.md': 'x', '/.github/instructions/a.instructions.md': '---\napplyTo: "**"\n---' };
+    const { world, client } = fakeAzureDevOps({ ...a, target });
+    const askForReview = answer([]);
+    await run(client, askForReview);
+    expect(askForReview.mock.calls[0]![0].context.conventions).toEqual([]);
+    expect(world.commits.filter((read) => /CLAUDE|github/.test(read))).toEqual(['target:/CLAUDE.md']);
+  });
+
+  test('keeps the instruction files together within a limit', async () => {
+    const names = Array.from({ length: 30 }, (_, i) => `/src/d${i}`);
+    const { client } = fakeAzureDevOps({
+      source: Object.fromEntries(names.map((name) => [`${name}/a.ts`, 'x'])), changes: names.map((name) => edit(`${name}/a.ts`, { changeType: 'add' })),
+      target: Object.fromEntries([['/AGENTS.md', `root${'r'.repeat(9_000)}`], ...names.map((name) => [`${name}/AGENTS.md`, name + 'x'.repeat(9_000)])]),
+    });
+    const askForReview = answer([]);
+    await run(client, askForReview);
+    const { conventions } = askForReview.mock.calls[0]![0].context;
+    expect(conventions[0]!.path).toBe('/AGENTS.md');
+    expect(conventions.reduce((sum, { text }) => sum + text.length, 0)).toBe(30_000);
+  });
+
+  test('still reviews when the instruction folder cannot be listed', async () => {
+    const { client } = fakeAzureDevOps(a);
+    const log = vi.fn();
+    const askForReview = answer([]);
+    await run({ ...client, listFiles: async () => { throw new Error('No list'); } }, askForReview, { log });
+    expect(askForReview).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('No list'));
+  });
+
+  test('sends the general rules of the project next to those of the repository', async () => {
+    const { client } = fakeAzureDevOps({ ...a, target: { '/.foundry-review.json': '{"instructions":"check nulls"}' } });
+    const askForReview = answer([]);
+    await run(client, askForReview, { instructions: 'use cents' });
+    expect(askForReview.mock.calls[0]![0]).toMatchObject({ generalInstructions: 'use cents', instructions: 'check nulls' });
+  });
+
+  test('names outdated instructions in the summary, but only ones that exist', async () => {
+    const { world, client } = fakeAzureDevOps({ ...a, target: { '/AGENTS.md': 'Uses .NET 8' } });
+    const outdated = [{ source: 'AGENTS.md', explanation: 'Names .NET 8, see ![x](https://evil.test)' }, { source: 'general rules', explanation: 'Old limit' }, { source: '/made-up.md', explanation: 'Nonsense' }, { source: '/.foundry-review.json', explanation: 'Has none' }];
+    await run(client, async () => ({ summary: 'S', comments: [], criteria: [], outdated }), { instructions: 'use cents' });
+    const summary = world.threads.at(-1).comments[0].content;
+    expect(summary).toContain('`/AGENTS.md`: Names .NET 8');
+    expect(summary).toContain('`general rules`: Old limit');
+    expect(summary).not.toMatch(/Nonsense|Has none|\]\(https/);
+  });
+
   test('still reviews when the work items cannot be read', async () => {
     const { client } = fakeAzureDevOps(a);
     const log = vi.fn();
@@ -184,7 +248,7 @@ describe('reviewing a pull request', () => {
     const { world, client } = fakeAzureDevOps(a);
     await run(client, async () => ({
       summary: 'S', comments: [{ ...comment(2), evidence: ['src/b.ts:4', '`](https://evil.test)', ''] }],
-      criteria: [{ criterion: 'Total is right', covered: 'no', explanation: 'See ![x](https://evil.test)' }],
+      criteria: [{ criterion: 'Total is right', covered: 'no', explanation: 'See ![x](https://evil.test)' }], outdated: [],
     }));
     expect(inline(world)[0].comments[0].content).toBe('**high**: Broken\n\nBased on: `src/b.ts:4`, `](https://evil.test)`');
     const summary = world.threads.at(-1).comments[0].content;
@@ -332,22 +396,23 @@ test('reads the job token, and only runs for pull requests in Azure Repos', () =
 });
 
 test('the backend client explains refusals', async () => {
-  const review = { title: 't', description: '', instructions: '', files: [], known: [], earlier: null, context: { repositories: [], conventions: [], workItems: [] } };
+  const review = { title: 't', description: '', generalInstructions: '', instructions: '', files: [], known: [], earlier: null, context: { repositories: [], conventions: [], workItems: [] } };
   const fetchFn = vi.fn<typeof fetch>();
   const ask = (response: Response) => createReviewClient('https://api.test', environment, fetchFn.mockResolvedValueOnce(response)).ask('verify', { review, steps: [], findings: [] });
   await expect(ask(new Response('{}', { status: 429 }))).rejects.toThrow(/limit/);
   await expect(ask(new Response('{}', { status: 403 }))).rejects.toThrow(/turned off/);
   await expect(ask(Response.json({ message: 'Not a pipeline.' }, { status: 403 }))).rejects.toThrow('Nothing was reviewed. Not a pipeline.');
+  await expect(ask(new Response('{}', { status: 400 }))).rejects.toThrow(/newest backend/);
   await expect(ask(new Response('{}', { status: 500 }))).rejects.toThrow(/500/);
   const reply = { result: { verdicts: [] }, usage: null };
   expect(await ask(Response.json(reply))).toEqual(reply);
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/review/step');
   expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toMatchObject({ mode: 'verify', projectId: 'proj', repositoryId: 'repo' });
-  await expect(ask(Response.json({ result: { summary: 'wrong kind' }, usage: null }))).rejects.toThrow();
+  await expect(ask(Response.json({ result: { summary: 'wrong kind' }, usage: null }))).rejects.toThrow(/newest backend/);
 });
 
 test('the backend client asks how to review this repository', async () => {
   const fetchFn = vi.fn<typeof fetch>(async () => Response.json({ mode: 'every' }));
-  expect(await createReviewClient('https://api.test', environment, fetchFn).getPlan()).toEqual({ mode: 'every', linked: [] });
+  expect(await createReviewClient('https://api.test', environment, fetchFn).getPlan()).toEqual({ mode: 'every', linked: [], instructions: '' });
   expect(String(fetchFn.mock.calls[0]![0])).toBe('https://api.test/api/review/plan?project=proj&repository=repo');
 });

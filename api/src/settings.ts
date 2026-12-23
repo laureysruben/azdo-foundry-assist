@@ -103,7 +103,7 @@ export function createReviewPlanHandler({ verifyCaller, policy, log }: AccessDep
     if (!projectId || !repositoryId) return failure(400, 'The project or repository is not valid.');
     try {
       const plan = await policy.planReview(caller, projectId, repositoryId);
-      if (plan.ok) return success({ mode: plan.mode, linked: plan.linked } satisfies ReviewPlan);
+      if (plan.ok) return success({ mode: plan.mode, linked: plan.linked, instructions: plan.instructions } satisfies ReviewPlan);
       log('info', 'Review refused', { userId: caller.userId, projectId, repositoryId, reason: plan.reason, accountType: caller.descriptor.split(';')[0] });
       return failure(403, plan.reason === 'turned off'
         ? 'Reviews are turned off for this project or repository in the Foundry Assist settings.'

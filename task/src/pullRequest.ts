@@ -35,6 +35,7 @@ const changesSchema = z.object({
   nextSkip: z.number().nullish(),
   nextTop: z.number().nullish(),
 });
+const itemsSchema = z.object({ value: z.array(z.object({ path: z.string(), isFolder: z.boolean().nullish() })) });
 const threadsSchema = z.object({
   value: z.array(
     z.object({
@@ -149,6 +150,14 @@ export function createPullRequestClient(environment: Environment, fetchFn: typeo
       if (bytes.byteLength > MAX_FILE_BYTES) return null;
       const text = new TextDecoder().decode(bytes);
       return text.includes('\0') ? null : text;
+    },
+
+    /** All files below a folder. Empty when the folder does not exist. */
+    async listFiles(folder: string, commitId: string): Promise<readonly string[]> {
+      const query = { scopePath: folder, recursionLevel: 'Full', 'versionDescriptor.version': commitId, 'versionDescriptor.versionType': 'commit' };
+      const response = await send(`${repository}/items`, query);
+      if (!response.ok) return [];
+      return itemsSchema.parse(await response.json()).value.filter(({ isFolder }) => !isFolder).map(({ path }) => path);
     },
 
     /** Threads this task made earlier, including resolved and deleted ones. */

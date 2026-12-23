@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { MAX_EARLIER_LENGTH, SEVERITIES, type ReviewComment, type ReviewPlan, SUMMARY_KEY } from '@assist/shared';
+import { GENERAL_RULES, MAX_EARLIER_LENGTH, SEVERITIES, type ReviewComment, type ReviewPlan, type ReviewRequest, type ReviewResult, SUMMARY_KEY } from '@assist/shared';
 import type { AskReview } from './backend';
 import { collectContext } from './context';
 import { createExclusions, type IsExcluded } from '@assist/shared/files';
@@ -17,6 +17,7 @@ const MAX_KNOWN_LENGTH = 2_000;
 const MAX_TITLE_LENGTH = 1_000;
 const MAX_DESCRIPTION_LENGTH = 10_000;
 const MAX_EARLIER_FILES = 1_000;
+const MAX_OUTDATED = 5;
 const MAX_EVIDENCE = 5;
 const MAX_EVIDENCE_LENGTH = 200;
 
@@ -34,7 +35,7 @@ interface ReviewOptions {
 }
 
 export async function reviewPullRequest({ client, getPlan, ask, findRepositories, startCommit = '', isRequested: isStartedByHand, log }: ReviewOptions): Promise<void> {
-  const [details, { mode, linked }] = await Promise.all([client.getDetails(), getPlan()]);
+  const [details, { mode, linked, instructions: generalInstructions }] = await Promise.all([client.getDetails(), getPlan()]);
   // In this mode the policy never starts by itself, so someone asked for this run.
   const isRequested = isStartedByHand || mode === 'request';
   if (details.isDraft && !isRequested) return log('This pull request is a draft, so it was not reviewed.');
@@ -60,22 +61,24 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
   if (repositories.length === 0) log('The code of this pull request is not checked out, so only the changed lines are reviewed.');
   const missing = linked.filter(({ name }) => !repositories.some((repository) => repository.name === name));
   if (repositories.length > 0 && missing.length > 0) log(`These linked repositories are not checked out, so they were not searched: ${missing.map(({ name }) => name).join(', ')}. Check the pipeline file, the permissions of the build account, and .foundry-review.json in those repositories.`);
+  const review: ReviewRequest = {
+    title: details.title.slice(0, MAX_TITLE_LENGTH),
+    description: details.description.slice(0, MAX_DESCRIPTION_LENGTH),
+    generalInstructions,
+    instructions: rules.instructions,
+    files: files.map(({ change, diff }) => ({ path: change.path, diff: diff.text })),
+    known: threads
+      .filter((thread) => thread.path !== null && thread.content !== '')
+      .slice(-MAX_KNOWN)
+      .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
+    earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: others.filter((path) => !isExcluded(path)).slice(0, MAX_EARLIER_FILES) },
+    context: await collectContext({ client, repositories, changedPaths: files.map(({ change }) => change.path), isExcluded, targetCommit: details.targetCommit, log }),
+  };
   const investigation = await investigate({
     ask,
+    review,
     runLookup: repositories.length > 0 ? createLookups(repositories) : null,
     maxSteps: rules.maxLookups,
-    review: {
-      title: details.title.slice(0, MAX_TITLE_LENGTH),
-      description: details.description.slice(0, MAX_DESCRIPTION_LENGTH),
-      instructions: rules.instructions,
-      files: files.map(({ change, diff }) => ({ path: change.path, diff: diff.text })),
-      known: threads
-        .filter((thread) => thread.path !== null && thread.content !== '')
-        .slice(-MAX_KNOWN)
-        .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
-      earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: others.filter((path) => !isExcluded(path)).slice(0, MAX_EARLIER_FILES) },
-      context: await collectContext({ client, repositories, isExcluded, targetCommit: details.targetCommit, log }),
-    },
   });
 
   const comments = selectComments(investigation.result.comments, files, threads, rules.maxComments);
@@ -83,7 +86,7 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
     await client.addComment(key, toMarkdown(comment), { change: file.change, line, length: text.length, iterationId: details.iterationId });
   }
   // Last, so that a run that stopped halfway is done again. Comments already placed are recognized by their key.
-  const summary = describeReview({ investigation, reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
+  const summary = describeReview({ investigation, outdated: selectOutdated(investigation.result.outdated, review), reviewed: files.length, skipped, added: comments.length, hasCode: repositories.length > 0, isFollowUp, marker });
   if (summaryThread?.commentId) await client.updateComment(summaryThread.id, summaryThread.commentId, summary);
   else await client.addSummary(SUMMARY_KEY, summary);
   const { lookups, inputTokens, outputTokens } = investigation;
@@ -117,6 +120,18 @@ function selectComments(comments: readonly ReviewComment[], files: readonly Revi
     .sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity))
     .filter(({ key }) => !used.has(key) && used.add(key))
     .slice(0, limit);
+}
+
+/** Only instructions that the model really got, because it can also make up a file. */
+function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context }: ReviewRequest): ReviewResult['outdated'] {
+  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)];
+  const simplify = (source: string) => source.trim().replace(/^\//, '').toLowerCase();
+  return outdated
+    .flatMap(({ source, explanation }) => {
+      const known = sources.find((candidate) => simplify(candidate) === simplify(source));
+      return known && explanation.trim() ? [{ source: known, explanation }] : [];
+    })
+    .slice(0, MAX_OUTDATED);
 }
 
 // The text of the line instead of its number, because new commits move lines.

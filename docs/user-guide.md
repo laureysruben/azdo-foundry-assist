@@ -30,6 +30,7 @@ The review places comments on lines and one summary, which it keeps up to date. 
 - To ask, choose **Review with AI** in the menu of the pull request, or on its **AI review** tab. This also works for a draft.
 - **Based on** under a comment names the code that proves it. A comment can still be wrong: resolve it and go on.
 - Acceptance criteria are checked when a work item of the same project is linked to the pull request.
+- The summary can name instructions that the change makes out of date, such as a line in `CLAUDE.md`. Update them in the same pull request if it is right.
 
 ## When something is wrong
 

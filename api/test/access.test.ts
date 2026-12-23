@@ -60,7 +60,7 @@ describe('policy', () => {
     expect(await policy.featuresFor(caller, PROJECT, PROJECT)).not.toContain('review');
     expect(await policy.featuresFor(caller, PROJECT, other)).toContain('review');
     expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: false, reason: 'turned off' });
-    expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first', linked: [] });
+    expect(await policy.planReview(pipeline, PROJECT, other)).toEqual({ ok: true, mode: 'first', linked: [], instructions: '' });
     expect(await policy.planReview(caller, PROJECT, other)).toEqual({ ok: false, reason: 'not a pipeline' });
   });
 
@@ -69,7 +69,12 @@ describe('policy', () => {
     const link = (id: string, projectId: string, name: string) => ({ id, projectId, name, branch: 'refs/heads/main' });
     const linked = [link(GROUP.id, PROJECT, 'api'), link(OFF, OFF, 'Secret/plans')];
     const policy = setup({ projects: { exceptions: { [OFF]: false } } }, {}, undefined, { repositories: { [PROJECT]: { linked } } });
-    expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: true, mode: 'first', linked: [{ id: GROUP.id, name: 'api' }] });
+    expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toEqual({ ok: true, mode: 'first', linked: [{ id: GROUP.id, name: 'api' }], instructions: '' });
+  });
+
+  test('gives a pipeline the general review rules of the project', async () => {
+    const policy = setup({}, { reviewInstructions: 'Use cents.' });
+    expect(await policy.planReview(pipeline, PROJECT, PROJECT)).toMatchObject({ ok: true, instructions: 'Use cents.' });
   });
 
   test('refuses by failing when membership is unknown', async () => {

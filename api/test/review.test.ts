@@ -5,7 +5,7 @@ import type { AskModel } from '../src/foundry';
 import { createReviewHandler } from '../src/review';
 
 const finding = { path: '/a', line: 1, severity: 'high', message: 'm', evidence: ['b:2'] };
-const result = { summary: 's', comments: [finding], criteria: [] };
+const result = { summary: 's', comments: [finding], criteria: [], outdated: [] };
 const review = { title: 't', description: 'd', instructions: 'OUR-RULES', files: [{ path: '/a', diff: '+1 CODE' }], known: [] };
 const body = { mode: 'finish', repositoryId: '22222222-2222-4222-8222-222222222222', review, steps: [], projectId: '11111111-1111-4111-8111-111111111111' };
 async function send(request: unknown, answer: unknown = result) {
@@ -27,6 +27,15 @@ test('reviews with the team rules as instructions and the code as input', async 
   expect(prompt.input).toContain('CODE');
   expect(JSON.stringify(prompt.format)).not.toMatch(/"(minimum|maximum)"/);
   expect(recordUsage).toHaveBeenCalledWith('review', 'my-model', null, { projectId: body.projectId, repositoryId: body.repositoryId }, expect.any(Number));
+});
+
+test('puts the rules of the repository after the general ones, and says which win', async () => {
+  const { ask } = await send({ ...body, review: { ...review, generalInstructions: 'GENERAL-RULES' } });
+  const { instructions, input } = ask.mock.calls[0]![0];
+  expect(instructions).toMatch(/GENERAL-RULES[\s\S]*win[\s\S]*OUR-RULES/);
+  expect(input).not.toContain('GENERAL-RULES');
+  const without = (await send({ ...body, review: { ...review, instructions: ' ' } })).ask.mock.calls[0]![0].instructions;
+  expect(without).not.toMatch(/general rules of the team|rules of this repository:/i);
 });
 
 test('refuses a review without a project', async () => {

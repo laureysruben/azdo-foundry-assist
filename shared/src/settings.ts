@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LOOKUP_TOOLS } from './assist';
-import { MAX_REPOSITORIES } from './review';
+import { MAX_INSTRUCTIONS_LENGTH, MAX_REPOSITORIES } from './review';
 import { FEATURES, featureSchema, type Feature } from './admin';
 
 const MAX_PEOPLE = 100;
@@ -63,6 +63,8 @@ export const projectSettingsSchema = z.object({
   profile: z.object({ repositoryId: z.guid(), path: z.string().trim().min(2).max(500).startsWith('/') }).nullable().default(null),
   /** Where the model may search for more background. */
   lookups: z.array(z.enum(LOOKUP_TOOLS)).default([...LOOKUP_TOOLS]),
+  /** Rules for reviews in every repository. A repository adds its own in .foundry-review.json. */
+  reviewInstructions: z.string().trim().max(MAX_INSTRUCTIONS_LENGTH).default(''),
 });
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
@@ -102,7 +104,7 @@ export const getReviewMode = ({ repositories }: ReviewSettings, repositoryId: st
 export const getLinked = ({ repositories }: ReviewSettings, repositoryId: string): readonly LinkedRepository[] => repositories[repositoryId.toLowerCase()]?.linked ?? [];
 
 /** What a pipeline must know before it starts a review. */
-export const reviewPlanSchema = z.object({ mode: reviewModeSchema, linked: z.array(linkedRepositorySchema.pick({ id: true, name: true })).default([]) });
+export const reviewPlanSchema = z.object({ mode: reviewModeSchema, linked: z.array(linkedRepositorySchema.pick({ id: true, name: true })).default([]), instructions: z.string().default('') });
 export type ReviewPlan = z.infer<typeof reviewPlanSchema>;
 
 const version = z.string().max(200).nullable();
