@@ -12,7 +12,7 @@ who uses it.
 | Work items (read and write) | Reading the work item, creating child items and test cases |
 | Code (read and write), Build (read and execute) | Setting up reviews and starting them |
 | Wiki (read), Project and team (read) | Background for answers, list of projects |
-| Identity (read) | Choosing people and groups, checking who is an administrator |
+| Identity (read) | Choosing people and groups, checking group membership |
 
 ## Set it up
 

@@ -129,7 +129,9 @@ describe('directory', () => {
     const { directory, fetchFn } = setup([], { organization: [true] });
     expect([await directory.isOrganizationAdmin(caller), await directory.isOrganizationAdmin(caller)]).toEqual([true, true]);
     expect(fetchFn).toHaveBeenCalledTimes(2);
-    expect(String(fetchFn.mock.calls[0]![0])).toContain(COLLECTION_PERMISSION);
+    const [url, init] = fetchFn.mock.calls[0]!;
+    expect(String(url)).toContain(`${COLLECTION_PERMISSION}alwaysAllowAdministrators=false`);
+    expect(init?.headers).toMatchObject({ authorization: 'Bearer tok' });
   });
 
   test.each([[[false]], [[]], [[true, true]]])('is no organization administrator with the answer %j', async (organization) => {
