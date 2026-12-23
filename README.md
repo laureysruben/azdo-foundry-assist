@@ -171,7 +171,8 @@ approve its new permissions, and only then update the backend.
 ## Settings
 
 Organization settings > Extensions > **Foundry Assist** tests the connection and shows token use per
-feature. Members of **Project Collection Administrators** can also change there:
+feature. Members of **Project Collection Administrators**, and others with the permission *Edit instance-level
+information*, can also change there:
 
 - which features are on, and whether everyone or only selected people and groups can use them
 - which projects can use the assistant, and whether new projects can

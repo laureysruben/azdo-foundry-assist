@@ -7,7 +7,6 @@ import { createPolicy } from '../src/policy';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const USER = 'aaaaaaaa-1111-4111-8111-111111111111';
 const GROUP = { id: 'bbbbbbbb-1111-4111-8111-111111111111', descriptor: 'Microsoft.TeamFoundation.Identity;S-1-9-TEAM', name: 'Team', isGroup: true };
-const ADMINS = 'Microsoft.TeamFoundation.Identity;S-1-9-1551374245-1204400969-2402986413-2179408616-0-0-0-0-1';
 const caller: Caller = { userId: USER, name: 'Ann', descriptor: 'd;ann', token: 'tok' };
 const pipeline: Caller = { ...caller, descriptor: 'Microsoft.TeamFoundation.ServiceIdentity;org:Build:1' };
 
@@ -88,10 +87,14 @@ describe('policy', () => {
 });
 
 describe('directory', () => {
-  const setup = (memberOf: string[], permission: unknown = [false], status = 200) => {
+  const COLLECTION_PERMISSION = '/our-org/_apis/permissions/3e65f728-f8bc-4ecd-8764-7e378b19bfa7/2?tokens=NAMESPACE&';
+  const setup = (memberOf: string[], { organization = [false], project = [false], status = 200 }: { organization?: unknown; project?: unknown; status?: number } = {}) => {
     let time = 0;
-    const fetchFn = vi.fn<typeof fetch>(async (url) =>
-      Response.json(String(url).includes('/permissions/') ? { value: permission } : { value: [{ id: USER.toUpperCase(), memberOf }] }, { status }));
+    const answer = (url: string) => {
+      if (url.includes(COLLECTION_PERMISSION)) return organization;
+      return url.includes('/permissions/') ? project : [{ id: USER.toUpperCase(), memberOf }];
+    };
+    const fetchFn = vi.fn<typeof fetch>(async (url) => Response.json({ value: answer(String(url)) }, { status }));
     return { fetchFn, directory: createDirectory({ organization: 'our-org', fetchFn, now: () => time }), wait: (ms: number) => { time += ms; } };
   };
 
@@ -122,25 +125,38 @@ describe('directory', () => {
     expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 
-  test('always asks again who is an administrator', async () => {
-    const { directory, fetchFn } = setup([ADMINS]);
+  test('always asks again who is an organization administrator', async () => {
+    const { directory, fetchFn } = setup([], { organization: [true] });
     expect([await directory.isOrganizationAdmin(caller), await directory.isOrganizationAdmin(caller)]).toEqual([true, true]);
     expect(fetchFn).toHaveBeenCalledTimes(2);
-    expect(await setup([GROUP.descriptor]).directory.isOrganizationAdmin(caller)).toBe(false);
+    expect(String(fetchFn.mock.calls[0]![0])).toContain(COLLECTION_PERMISSION);
   });
 
-  test.each([[[true], true], [[false], false], [[], false]])('asks for the project permission: %j', async (permission, expected) => {
-    const { directory, fetchFn } = setup([], permission);
+  test.each([[[false]], [[]], [[true, true]]])('is no organization administrator with the answer %j', async (organization) => {
+    expect(await setup([], { organization }).directory.isOrganizationAdmin(caller)).toBe(false);
+  });
+
+  test('a project administrator is no organization administrator', async () => {
+    const { directory } = setup([], { project: [true] });
+    expect([await directory.isProjectAdmin(caller, PROJECT), await directory.isOrganizationAdmin(caller)]).toEqual([true, false]);
+  });
+
+  test('an organization administrator can change every project', async () => {
+    expect(await setup([], { organization: [true] }).directory.isProjectAdmin(caller, PROJECT)).toBe(true);
+  });
+
+  test.each([[[true], true], [[false], false], [[], false]])('asks for the project permission: %j', async (project, expected) => {
+    const { directory, fetchFn } = setup([], { project });
     expect(await directory.isProjectAdmin(caller, PROJECT)).toBe(expected);
     expect(decodeURIComponent(String(fetchFn.mock.calls[1]![0]))).toContain(`/2?tokens=$PROJECT:vstfs:///Classification/TeamProject/${PROJECT}`);
   });
 
   test.each([401, 302, 500])('throws when Azure DevOps answers %i', async (status) => {
-    await expect(setup([ADMINS], [true], status).directory.isOrganizationAdmin(caller)).rejects.toThrow();
+    await expect(setup([], { organization: [true], status }).directory.isOrganizationAdmin(caller)).rejects.toThrow();
   });
 
   test('throws when the answer is about someone else', async () => {
-    const directory = createDirectory({ organization: 'o', fetchFn: async () => Response.json({ value: [{ id: PROJECT, memberOf: [ADMINS] }] }) });
-    await expect(directory.isOrganizationAdmin(caller)).rejects.toThrow(/caller/);
+    const directory = createDirectory({ organization: 'o', fetchFn: async () => Response.json({ value: [{ id: PROJECT, memberOf: [GROUP.descriptor] }] }) });
+    await expect(directory.isOneOf(caller, [GROUP])).rejects.toThrow(/caller/);
   });
 });

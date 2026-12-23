@@ -5,10 +5,10 @@ import type { Caller } from './http';
 const TIMEOUT_MS = 10_000;
 const REMEMBER_MS = 5 * 60_000;
 const MAX_REMEMBERED = 1_000;
-/** The built-in group Project Collection Administrators, the same in every organization. */
-const ORGANIZATION_ADMINISTRATORS = 'microsoft.teamfoundation.identity;s-1-9-1551374245-1204400969-2402986413-2179408616-0-0-0-0-1';
+const ORGANIZATION_SECURITY = '3e65f728-f8bc-4ecd-8764-7e378b19bfa7';
 const PROJECT_SECURITY = '52d39943-cb85-4d7f-8fa8-c6baac873819';
-const EDIT_PROJECT_INFORMATION = 2;
+/** "Edit instance-level information" for an organization, "Edit project-level information" for a project. */
+const EDIT_INFORMATION = 2;
 
 const identitiesSchema = z.object({ value: z.array(z.object({ id: z.string(), memberOf: z.array(z.string()) }).nullable()) });
 const permissionsSchema = z.object({ value: z.array(z.boolean()) });
@@ -60,7 +60,14 @@ export function createDirectory({ organization, fetchFn = fetch, now = Date.now 
   };
 
   // Never from memory: someone who just lost this role must not be able to change settings.
-  const isOrganizationAdmin = async (caller: Caller) => (await readGroups(caller)).has(ORGANIZATION_ADMINISTRATORS);
+  const canEditInformation = async (caller: Caller, namespace: string, securityToken: string): Promise<boolean> => {
+    const query = new URLSearchParams({ tokens: securityToken, alwaysAllowAdministrators: 'false', 'api-version': '7.1' });
+    const { value } = await get(`https://dev.azure.com/${name}/_apis/permissions/${namespace}/${EDIT_INFORMATION}?${query}`, caller.token, permissionsSchema);
+    return value.length === 1 && value[0] === true;
+  };
+
+  // Asks for a permission, because the ID of the group Project Collection Administrators can differ per organization.
+  const isOrganizationAdmin = (caller: Caller) => canEditInformation(caller, ORGANIZATION_SECURITY, 'NAMESPACE');
 
   return {
     async isOneOf(caller, principals) {
@@ -73,10 +80,7 @@ export function createDirectory({ organization, fetchFn = fetch, now = Date.now 
     isOrganizationAdmin,
     async isProjectAdmin(caller, projectId) {
       if (await isOrganizationAdmin(caller)) return true;
-      const query = new URLSearchParams({ tokens: `$PROJECT:vstfs:///Classification/TeamProject/${projectId}`, alwaysAllowAdministrators: 'false', 'api-version': '7.1' });
-      const url = `https://dev.azure.com/${name}/_apis/permissions/${PROJECT_SECURITY}/${EDIT_PROJECT_INFORMATION}?${query}`;
-      const { value } = await get(url, caller.token, permissionsSchema);
-      return value.length === 1 && value[0] === true;
+      return canEditInformation(caller, PROJECT_SECURITY, `$PROJECT:vstfs:///Classification/TeamProject/${projectId}`);
     },
   };
 }

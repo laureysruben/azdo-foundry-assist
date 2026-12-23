@@ -79,7 +79,7 @@ end with a warning and never block a merge.
 
 | Problem | Cause |
 |---|---|
-| Settings say "Only administrators" | For the organization you must be in **Project Collection Administrators**, for a project you need *Edit project-level information* |
+| Settings say "Only administrators" | For the organization you need the permission *Edit instance-level information*, which **Project Collection Administrators** have. For a project you need *Edit project-level information* |
 | A review ends with "did not recognize this account" | The message shows the kind of account. Report it: the backend only accepts pipeline accounts |
 | A run waits with "needs permission" | Choose **View > Permit** once, for the agent pool or a linked repository |
 | A run fails before it starts | The pipeline file names a repository or branch that does not exist or cannot be read. Look at the status on the settings page |
