@@ -41,12 +41,16 @@ test('tries every project, and says for how many it failed', async () => {
   expect(fetchFn).toHaveBeenCalledTimes(26);
 });
 
-test('the work item group depends on both switches of the published extension', () => {
+test('everything outside the settings depends on both switches of the published extension', () => {
   const source = readFileSync(new URL('../vss-extension.json', import.meta.url), 'utf8');
   const manifest = forPublisher(source, 'my-company');
   const find = (id: string) => manifest.contributions.find((contribution: { id: string }) => contribution.id === id);
   expect(manifest.publisher).toBe('my-company');
-  expect(find('work-item-summary').constraints.map((constraint: any) => constraint.properties.featureId)).toEqual(['my-company.azdo-foundry-assist.available-in-project', 'my-company.azdo-foundry-assist.used-in-project']);
+  for (const id of ['work-item-summary', 'review-tab', 'review-menu']) {
+    expect(find(id).constraints.map((constraint: any) => constraint.properties.featureId)).toEqual(['my-company.azdo-foundry-assist.available-in-project', 'my-company.azdo-foundry-assist.used-in-project']);
+  }
+  // Without these nobody could turn the assistant on again, and pipelines would fail.
+  for (const id of ['settings-hub', 'project-settings-hub', 'review-task']) expect(find(id).constraints).toBeUndefined();
   expect([find('available-in-project'), find('used-in-project')].map(({ type, properties }) => [type, properties.defaultState, properties.userConfigurable])).toEqual([['ms.vss-web.feature', true, false], ['ms.vss-web.feature', true, false]]);
   expect([find('available-in-project'), find('used-in-project')].map(({ properties }) => properties.hostScopes)).toEqual([['project', null], ['project']]);
   expect(() => forPublisher(source, undefined)).toThrow('--publisher');

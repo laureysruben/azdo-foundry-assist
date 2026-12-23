@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-foundry-assist",
   "publisher": "your-publisher",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": "Foundry Assist (preview)",
   "description": "Improves work items and reviews pull requests with your own Microsoft Foundry model.",
   "public": false,
@@ -70,7 +70,7 @@
         "ms.vss-web.managed-features"
       ],
       "properties": {
-        "name": "Foundry Assist on work items (organization)",
+        "name": "Foundry Assist (organization)",
         "userConfigurable": false,
         "hostConfigurable": true,
         "hostScopes": [
@@ -88,7 +88,7 @@
         "ms.vss-web.managed-features"
       ],
       "properties": {
-        "name": "Foundry Assist on work items (project)",
+        "name": "Foundry Assist (project)",
         "userConfigurable": false,
         "hostConfigurable": true,
         "hostScopes": [
@@ -133,7 +133,21 @@
       "properties": {
         "name": "AI review",
         "uri": "dist/pullRequest.html"
-      }
+      },
+      "constraints": [
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.available-in-project"
+          }
+        },
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.used-in-project"
+          }
+        }
+      ]
     },
     {
       "id": "review-menu",
@@ -147,7 +161,21 @@
         "title": "Review with AI",
         "uri": "dist/pullRequest.html",
         "registeredObjectId": "review-menu"
-      }
+      },
+      "constraints": [
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.available-in-project"
+          }
+        },
+        {
+          "name": "Feature",
+          "properties": {
+            "featureId": "your-publisher.azdo-foundry-assist.used-in-project"
+          }
+        }
+      ]
     },
     {
       "id": "review-task",

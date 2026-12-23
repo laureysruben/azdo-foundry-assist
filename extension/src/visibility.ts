@@ -5,7 +5,7 @@ import { messageOf } from './dom';
 
 const API_VERSION = '7.1-preview.1';
 const CALLS_AT_ONCE = 10;
-/** The switches in vss-extension.json. Azure DevOps leaves out the work item group unless both are on. */
+/** The switches in vss-extension.json. Azure DevOps leaves out the work item group, and the tab and menu item of pull requests, unless both are on. */
 const ORGANIZATION_SWITCH = 'available-in-project';
 const PROJECT_SWITCH = 'used-in-project';
 
