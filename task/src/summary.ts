@@ -30,7 +30,7 @@ export function describeReview({ investigation, outdated, reviewed, skipped, add
     '**AI review**',
     defuse(result.summary),
     ...(criteria.length > 0 ? [`Acceptance criteria:\n${criteria.join('\n')}`] : []),
-    ...(outdated.length > 0 ? [`Instructions that this change can make out of date:\n${outdated.map(({ source, explanation }) => `- ${asCode(source)}: ${oneLine(explanation)}`).join('\n')}`] : []),
+    ...(outdated.length > 0 ? [`Instructions that this change can make out of date:\n${outdated.map(({ source, explanation }) => `${startOutdated(source)}${oneLine(explanation)}`).join('\n')}`] : []),
     `${reviewed} files reviewed${isFollowUp ? ' that changed since the last review' : ''}, ${added} new comments. AI-generated: check before relying on it.`,
     ...(hasCode ? [] : ['Only the changed lines were reviewed, because the code of this pull request is not checked out.']),
     ...(stoppedEarly ? ['The review reached its limit, so it did not look at everything it wanted to.'] : []),
@@ -40,5 +40,7 @@ export function describeReview({ investigation, outdated, reviewed, skipped, add
   ].join('\n\n');
 }
 
+/** How a line about outdated instructions starts, so that the next review can find it. */
+export const startOutdated = (source: string): string => `- ${asCode(source)}: `;
 export const asCode = (text: string): string => `\`${text.replace(/[`\p{Cc}]/gu, '')}\``;
 const oneLine = (text: string): string => defuse(text.replace(/\s+/g, ' ').trim());

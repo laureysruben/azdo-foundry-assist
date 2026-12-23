@@ -212,12 +212,37 @@ describe('reviewing a pull request', () => {
   test('ignores broken patterns, reads lists, and finds the right file among many', async () => {
     const rule = (applyTo: string, text: string) => `---\r\ndescription: x\r\napplyTo:${applyTo}\r\nother: y\r\n---\r\n${text}`;
     const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`/.github/instructions/a${i}.instructions.md`, rule(' "**/*.sql"', String(i))]));
-    const target = { ...many, '/.github/instructions/b.instructions.md': rule(' "/"', 'b'), '/.github/instructions/c.instructions.md': rule('\r\n  - "**/*.cs"\r\n  - "**/*.ts"', 'c'), '/.github/instructions/d.instructions.md': rule(` "${'x'.repeat(70_000)}"`, 'd') };
+    const target = { ...many, '/.github/instructions/b.instructions.md': rule(' "/"', 'b'), '/.github/instructions/c.instructions.md': rule('\r\n  - "**/*.cs" # C#\r\n\r\n  # web\r\n  - "**/*.ts"', 'c'), '/.github/instructions/c2.instructions.md': rule(' ["**/*.cs", "**/*.ts"]', 'c2'), '/.github/instructions/d.instructions.md': rule(` "${'x'.repeat(70_000)}"`, 'd') };
     const { client } = fakeAzureDevOps({ ...a, target });
     const [askForReview, log] = [answer([]), vi.fn()];
     await run(client, askForReview, { log });
-    expect(askForReview.mock.calls[0]![0].context.conventions.map(({ path }) => path)).toEqual(['/.github/instructions/c.instructions.md']);
+    expect(askForReview.mock.calls[0]![0].context.conventions.map(({ path }) => path)).toEqual(['/.github/instructions/c.instructions.md', '/.github/instructions/c2.instructions.md']);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('d.instructions.md is not valid'));
+  });
+
+  test('gives the rules for new changes room before those for earlier ones', async () => {
+    const old = Array.from({ length: 5 }, (_, i) => `/old${i}`);
+    const files = [...old.flatMap((folder) => [`${folder}/a.ts`, `${folder}/b.ts`]), '/new/n.ts'];
+    const { world, client } = fakeAzureDevOps({
+      source: Object.fromEntries(files.map((path) => [path, 'x'])), changes: files.map((path) => edit(path, { changeType: 'add' })), recent: [edit('/new/n.ts', { changeType: 'add' })], sourceCommit: 'old',
+      target: Object.fromEntries([...old, '/new'].map((folder) => [`${folder}/AGENTS.md`, folder + 'x'.repeat(7_000)])),
+    });
+    await run(client, answer([]));
+    world.sourceCommit = 'source2';
+    const [askForReview, log] = [answer([]), vi.fn()];
+    await run(client, askForReview, { log });
+    expect(askForReview.mock.calls[0]![0].context.conventions.map(({ path }) => path)).toEqual(['/new/AGENTS.md', ...old.slice(0, 4).map((folder) => `${folder}/AGENTS.md`)]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('/old4/AGENTS.md'));
+  });
+
+  test('keeps naming an outdated file that the first push changed without fixing it', async () => {
+    const files = { '/README.md': 'Uses .NET 8. New line.', '/other.ts': 'x' };
+    const { world, client } = fakeAzureDevOps({ source: files, target: { '/README.md': 'Uses .NET 8.' }, changes: [edit('/README.md'), edit('/other.ts', { changeType: 'add' })], recent: [edit('/other.ts', { changeType: 'add' })], base: { '/README.md': 'Uses .NET 8.' }, sourceCommit: 'old' });
+    const outdated = async () => ({ summary: 'S', comments: [], criteria: [], outdated: [{ source: '/README.md', explanation: 'Names .NET 8' }] });
+    await run(client, outdated);
+    world.sourceCommit = 'source2';
+    await run(client, outdated);
+    expect(world.threads.at(-1).comments[0].content).toContain('`/README.md`: Names .NET 8');
   });
 
   test('leaves out copies that count for the same folder, but not those of another folder', async () => {
@@ -230,7 +255,7 @@ describe('reviewing a pull request', () => {
   test.each([['keeps an outdated file of an earlier push', '/db/q.sql', true], ['drops a file that an earlier push updated', '/db/AGENTS.md', false]])('%s', async (_name, first, isNamed) => {
     const { world, client } = fakeAzureDevOps({ source: { [first]: 'new', '/other.ts': 'x' }, target: { '/db/AGENTS.md': 'Old' }, changes: [edit(first, { changeType: 'add' }), edit('/other.ts', { changeType: 'add' })], recent: [edit('/other.ts', { changeType: 'add' })], sourceCommit: 'old' });
     const outdated = async () => ({ summary: 'S', comments: [], criteria: [], outdated: [{ source: '/db/AGENTS.md', explanation: 'Old' }] });
-    await run(client, outdated);
+    await run(client, isNamed ? outdated : answer([])); // the first review sees the update in the diff
     world.sourceCommit = 'source2';
     await run(client, outdated);
     const summary = world.threads.at(-1).comments[0].content;

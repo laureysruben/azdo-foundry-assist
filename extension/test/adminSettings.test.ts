@@ -156,7 +156,7 @@ test('says when an older backend did not keep the review rules', async () => {
   const rules = byLabel<HTMLTextAreaElement>('Review rules for all repositories');
   rules.value = 'Use cents.';
   button('Save settings').click();
-  await vi.waitFor(() => expect(root.textContent).toContain('The review rules were not saved'));
+  await vi.waitFor(() => expect(root.textContent).toContain('but not the review rules'));
   expect(rules.isConnected && rules.value).toBe('Use cents.');
 });
 

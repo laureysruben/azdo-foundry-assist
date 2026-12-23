@@ -10,7 +10,7 @@ import { defuse } from './markdown';
 import type { OwnThread, PullRequestClient } from './pullRequest';
 import type { Repository } from './repositories';
 import { parseRules, RULES_PATH } from '@assist/shared/files';
-import { asCode, describeReview, readMarker, toMarker } from './summary';
+import { asCode, describeReview, readMarker, startOutdated, toMarker } from './summary';
 
 const MAX_KNOWN = 100;
 const MAX_KNOWN_LENGTH = 2_000;
@@ -74,7 +74,7 @@ export async function reviewPullRequest({ client, getPlan, ask, findRepositories
       .slice(-MAX_KNOWN)
       .map(({ path, content }) => ({ path: path ?? '', message: content.slice(0, MAX_KNOWN_LENGTH) })),
     earlier: others && { summary: (summaryThread?.content ?? '').slice(0, MAX_EARLIER_LENGTH), files: alreadyChanged.slice(0, MAX_EARLIER_FILES) },
-    context: await collectContext({ client, repositories, changedPaths: [...files.map(({ change }) => change.path), ...alreadyChanged], isExcluded, targetCommit: details.targetCommit, log }),
+    context: await collectContext({ client, repositories, changedPaths: files.map(({ change }) => change.path), earlierPaths: alreadyChanged, isExcluded, targetCommit: details.targetCommit, log }),
   };
   const investigation = await investigate({
     ask,
@@ -124,9 +124,9 @@ function selectComments(comments: readonly ReviewComment[], files: readonly Revi
     .slice(0, limit);
 }
 
-/** Only instructions that the model really got, because it can also make up a file. An earlier push may have updated a file already, which the model cannot see. */
-function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context }: ReviewRequest, alreadyChanged: readonly string[]): ReviewResult['outdated'] {
-  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)].filter((source) => !alreadyChanged.includes(source));
+/** Only instructions that the model really got, because it can also make up a file. An earlier push may have updated a file already, which the model cannot see now. The review of that push could, so what it named stays. */
+function selectOutdated(outdated: ReviewResult['outdated'], { generalInstructions, instructions, context, earlier }: ReviewRequest, alreadyChanged: readonly string[]): ReviewResult['outdated'] {
+  const sources = [...(generalInstructions.trim() ? [GENERAL_RULES] : []), ...(instructions.trim() ? [RULES_PATH] : []), ...context.conventions.map(({ path }) => path)].filter((source) => !alreadyChanged.includes(source) || earlier?.summary.includes(startOutdated(source)));
   const simplify = (source: string) => source.trim().replace(/^\//, '').toLowerCase();
   return outdated
     .flatMap(({ source, explanation }) => {
