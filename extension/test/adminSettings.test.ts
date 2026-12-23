@@ -134,6 +134,21 @@ test('shows or hides the assistant after saving, and says when that fails', asyn
   await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*No access/s));
 });
 
+test('says that projects can be missing when their list did not load', async () => {
+  const { shown, followOrganization } = setup({ projects: { exceptions: { [P1]: false } } }, { getProjects: async () => { throw new Error('Offline.'); } });
+  await shown;
+  button('Save settings').click();
+  await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*Reload the page/s));
+  expect(followOrganization).toHaveBeenCalledWith({ enabledByDefault: true, exceptions: { [P1]: false } }, []);
+});
+
+test('a project says when the assistant could not be hidden', async () => {
+  const reply = { settings: projectSettingsSchema.parse({}), version: 'v1', history: [], available: [...FEATURES] };
+  await showProjectSettings(root, { getProjectSettings: async () => reply, saveProjectSettings: async () => reply }, P1, { getPlaces: async () => [], draft: vi.fn(), check: vi.fn() }, { followProject: async () => { throw new Error('No access'); } });
+  button('Save settings').click();
+  await vi.waitFor(() => expect(root.textContent).toMatch(/Saved\..*No access/s));
+});
+
 test('does not show or hide anything when saving fails', async () => {
   const { save, shown, followOrganization } = setup();
   save.mockRejectedValueOnce(new Error('Not saved.'));

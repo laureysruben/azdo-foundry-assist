@@ -67,6 +67,7 @@ git pull
 
 - [ ] **3.1** Turn off *On by default*, set the pilot project to **On**, save, reload. Expected: saved, with a line under *Latest changes*.
 - [ ] **3.2** Open a work item in another project. Expected (1.0.1): no "AI assistant" group at all. In the pilot project it is still there.
+      Also untick *Use the assistant in this project* in the project settings of the pilot. Expected: gone there too. Turn it back on.
 - [ ] **3.3** The colleague opens Organization settings > Foundry Assist. Expected: only administrators can see the settings.
 - [ ] **3.4** The colleague opens Project settings > Foundry Assist as an ordinary member. Expected: refused. As project administrator: allowed.
 - [ ] **3.5** Limit *Improve* to one **person** (you). Expected: the colleague does not see that button.

@@ -24,9 +24,10 @@ who uses it.
 3. On the same page, set up reviews. Give **Project Build Service** the permission **Contribute to pull requests** first. Start with
    one repository.
 
-Where a project is off, work items do not show the assistant at all. Saving the settings arranges that, so **save the organization
-settings once after updating to 1.0.1**. In lists of work items outside a project, *On by default* decides. If the assistant stays visible or hidden
-where it should not, look at the two *Foundry Assist* switches of the project under your profile > **Preview features**. They only show or hide.
+Where a project is off, work items do not show the assistant at all. Saving the settings arranges that, so after updating to 1.0.1
+**save the organization settings once, and also the settings of each project that turned the assistant off itself**. If it stays visible or hidden
+where it should not, reload and save both again. The page around the work item decides: a work item from another project follows the project
+you are in, and outside a project *On by default* decides. The backend always checks the project of the work item.
 
 **Without saved settings, everything is on for everyone.** For a pilot, first turn off *On by default*, and turn on the pilot project.
 
@@ -64,12 +65,12 @@ monthly limit. If that is a problem, stop everything (below) instead of going ba
 
 Azure DevOps does not install a lower version number, for the extension and for the review task. So:
 
-1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one, for example `1.0.1`.
+1. Check out the commit of the version you want, and **raise** `version` in `extension/vss-extension.json` above the newest one, for example `1.0.2`.
 2. For a commit before 1.0, also change `version: { Major, Minor, Patch }` in `extension/build.mjs` to
    `version: { Major: 0, Minor: Major * 100 + Minor, Patch }`. Otherwise pipelines that use `FoundryReview@0` do not get this task.
 3. Build, package and upload the extension, then deploy the backend from the same commit.
 
-To go forward again, raise the version once more, for example `1.0.2`. An older backend ignores settings it does not know, and saving
+To go forward again, raise the version once more, for example `1.0.3`. An older backend ignores settings it does not know, and saving
 settings with it removes them, so change nothing in between.
 
 **To stop everything at once**, turn off *On by default* and set projects to *Default* in the organization settings, or stop the Function App. Reviews then
